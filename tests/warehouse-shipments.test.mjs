@@ -44,6 +44,8 @@ const migration = await readFile(new URL('../supabase/migrations/126_order_drive
 const ordersUi = await readFile(new URL('../src/modules/orders/OrdersModule.jsx', import.meta.url), 'utf8');
 const warehouseUi = await readFile(new URL('../src/modules/warehouse/WarehouseModule.jsx', import.meta.url), 'utf8');
 const financeApi = await readFile(new URL('../src/lib/financeApi.js', import.meta.url), 'utf8');
+const rndUi = await readFile(new URL('../src/modules/rnd/RnDModule.jsx', import.meta.url), 'utf8');
+const rndApi = await readFile(new URL('../src/lib/rndApi.js', import.meta.url), 'utf8');
 const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 
 for (const trigger of [
@@ -96,6 +98,30 @@ assert.match(warehouseUi, /ثبت دستی مستقل از موجودی/u);
 assert.match(warehouseUi, /اقلام دقیق ارسال‌شده/u);
 assert.doesNotMatch(financeApi, /fn_finance_issue_inventory_for_document/u, 'frontend invoice approval must never call stock issue');
 assert.match(financeApi, /fn_sync_order_reservation_for_finance_document/u);
-assert.equal(packageJson.version, '141.3.17');
+assert.equal(packageJson.version, '157');
+
+// سند ورود همیشه شماره دارد — تریگر روی INSERT و UPDATE + ترمیم سندهای بی‌شماره
+const migration156 = await readFile(new URL('../supabase/migrations/156_warehouse_receipt_number_always.sql', import.meta.url), 'utf8');
+assert.match(migration156, /before insert or update on public\.warehouse_documents/, 'numbering trigger must cover the UPDATE path too');
+assert.match(migration156, /WH-IN-/, 'auto receipts get a WH-IN document number');
+assert.match(migration156, /شماره سند انبار/, 'receipt description carries the warehouse doc number');
+assert.match(migration156, /where type::text = 'in'\s*\n\s*and status::text = 'final'\s*\n\s*and \(doc_number is null/, 'backfill repairs existing numberless final receipts');
+
+const migration157 = await readFile(new URL('../supabase/migrations/157_rnd_warehouse.sql', import.meta.url), 'utf8');
+assert.match(migration157, /create or replace view public\.v_rnd_warehouse_overview/, 'R&D warehouse overview view exists');
+assert.match(migration157, /rnd_item_code_seq/, 'auto RD- item code sequence exists');
+assert.match(migration157, /function public\.fn_rnd_save_warehouse_item/, 'R&D save/receipt RPC exists');
+assert.match(migration157, /'rnd_store'/, 'R&D receipts are tagged rnd_store in warehouse_documents');
+assert.match(migration157, /warehouse_items_rnd_write/, 'RLS lets the rnd role write tagged items only');
+assert.match(migration157, /v_item_category = 'R&D' or v_item_code like 'RD-%'/, 'currency-price guard admits rnd role only for R&D-tagged items');
+assert.match(rndUi, /'store','انبار R&D'/, 'R&D module exposes the warehouse tab');
+assert.match(rndUi, /RndStoreItemModal/, 'R&D warehouse item modal exists');
+assert.match(rndApi, /fn_rnd_save_warehouse_item/, 'frontend calls the R&D warehouse RPC');
+assert.match(rndApi, /v_rnd_warehouse_overview/, 'frontend reads the R&D warehouse view');
+const warehouseHook = await readFile(new URL('../src/hooks/useWarehouseData.js', import.meta.url), 'utf8');
+assert.match(warehouseHook, /reserved_qty, available_for_sale_qty/, 'stock fetch carries reserved and available quantities');
+const warehouseModule = await readFile(new URL('../src/modules/warehouse/WarehouseModule.jsx', import.meta.url), 'utf8');
+assert.match(warehouseModule, /\{th\('reserved_qty','رزرو شده'\)\}\{th\('current_qty','موجودی'\)\}\{th\('rial_price','قیمت ریالی'\)/, 'stock table exposes reserved and online rial price columns');
+assert.match(warehouseModule, /current_sale_rial/, 'live rial price comes from the currency pricing merge');
 
 console.log('warehouse shipment model + migration/UI contracts: OK');

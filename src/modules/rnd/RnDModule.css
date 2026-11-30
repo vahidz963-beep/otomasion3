@@ -3,3 +3,36 @@
 
 /* Stage R&D cost archive/delete order */
 .cost-project-card.completed{border-color:#cde8d6;background:linear-gradient(180deg,#fff,#f7fcf9)}.cost-card-actions{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}.cost-card-actions button.danger,.modal-actions button.danger{border-color:#f1c5c0!important;background:#fff8f7!important;color:#a5453f!important}.cost-card-actions button.danger:not(:disabled){background:#a5453f!important;color:#fff!important}.cost-complete-note,.cost-pending-note{display:block;margin-top:10px;border-radius:12px;padding:8px 10px;font-size:11px;line-height:1.7}.cost-complete-note{background:#e5f3eb;color:#25694a;border:1px solid #cde8d6}.cost-pending-note{background:#f8fafb;color:#889199;border:1px solid #edf0f2}.confirm-box textarea{width:100%;min-height:95px;border:1px solid #d8dee3;border-radius:12px;padding:10px;resize:vertical;margin-top:10px}.confirm-box.danger{border:1px solid #f1c5c0;background:#fff8f7;border-radius:16px;padding:14px}.confirm-box.danger p{margin:0 0 8px;line-height:1.9;color:#10243d}@media(max-width:700px){.cost-card-actions{display:grid;grid-template-columns:1fr}.cost-card-actions button{width:100%}}
+
+/* R&D warehouse tab (mig 157) */
+.rnd-kpis>div:not(.rnd-kpi){background:#fff;border-radius:16px;padding:14px;min-height:96px;border-top:4px solid #3b4b5c;box-shadow:0 1px 10px rgba(20,24,28,.07);display:flex;flex-direction:column;gap:8px}
+.rnd-kpis>div:not(.rnd-kpi) small{color:#5b6670;font-size:12px}
+.rnd-kpis>div:not(.rnd-kpi) b{font-size:17px;margin-top:auto}
+.rnd-kpis>div.warn{border-top-color:#b98a2e}
+.rnd-store-actions{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+.rnd-store-actions button{border:1px solid #d8dee3;background:#fff;color:#1b2126;border-radius:11px;padding:9px 12px;cursor:pointer;font-weight:800;display:inline-flex;align-items:center;gap:6px}
+.rnd-store-actions button.primary{background:#a8672e;border-color:#a8672e;color:#fff}
+.rnd-store-hint{background:#fffaf5;border:1px solid #f0dbc3;color:#7b4c21;border-radius:12px;padding:10px 12px;font-size:12px;line-height:1.9;margin:0}
+.rnd-notice{background:#fff;border-radius:14px;padding:12px;box-shadow:0 1px 10px rgba(20,24,28,.07);color:#25694a;font-weight:700}
+.toolbar-line{display:flex;gap:8px;align-items:center}
+.toolbar-line input{flex:0 1 340px;border:1px solid #d8dee3;background:#fff;border-radius:10px;padding:9px 11px}
+.code-pill{display:inline-flex;border-radius:999px;background:#e7edf3;color:#10243d;padding:4px 9px;font-size:11px;font-weight:900;letter-spacing:.03em}
+.low-badge,.ok-badge{display:inline-flex;border-radius:999px;padding:4px 9px;font-size:11px;font-weight:900;white-space:nowrap}
+.low-badge{background:#f7e5e3;color:#a5453f}
+.ok-badge{background:#e5f3eb;color:#25694a}
+td.positive{color:#25694a;font-weight:800}
+td.negative{color:#a5453f;font-weight:800}
+tr.overdue td{background:#fff8f7}
+.rnd-form-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.rnd-field{display:block}
+.rnd-field span{display:block;color:#5b6670;font-size:12px;margin-bottom:5px}
+.rnd-field input,.rnd-field select{width:100%;border:1px solid #d8dee3;background:#fff;border-radius:10px;padding:8px 10px}
+.rnd-field.full{grid-column:1/-1}
+.rnd-modal-body{padding:18px;overflow:auto}
+.rnd-modal-body footer{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.rnd-modal-body footer button{border:1px solid #d8dee3;background:#fff;color:#1b2126;border-radius:10px;padding:9px 13px;cursor:pointer;font-weight:800}
+.rnd-modal-body footer button.primary{background:#a8672e;border-color:#a8672e;color:#fff}
+.rnd-modal-body footer button:disabled{opacity:.6;cursor:default}
+.rnd-error{background:#fff8f7;border:1px solid #f1c5c0;color:#a5453f;border-radius:12px;padding:9px 11px;font-size:12px;font-weight:700}
+@media(max-width:1100px){.rnd-form-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:700px){.rnd-form-grid{grid-template-columns:1fr}.rnd-store-actions{justify-content:flex-start}}

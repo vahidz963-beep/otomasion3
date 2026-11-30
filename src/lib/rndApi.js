@@ -60,6 +60,19 @@ export async function archiveRndProject(projectId, reason = '') {
 
 export async function saveRndTest(payload) { const userId = await currentUserId(); const res = await supabase.from('rnd_test_records').insert({ rnd_project_id: payload.rnd_project_id, stage_id: payload.stage_id || null, test_title: payload.test_title, test_type: payload.test_type || null, result: payload.result || 'pending', quantity_tested: payload.quantity_tested ? Number(payload.quantity_tested) : null, test_duration_hours: payload.test_duration_hours ? Number(payload.test_duration_hours) : null, test_conditions: payload.test_conditions || null, result_notes: payload.result_notes || null, tested_by: userId }).select('id').single(); assertNoError(res, 'خطا در ثبت تست R&D'); return res.data; }
 
+// انبار R&D: کالاهای برچسب R&D (category='R&D' یا کد RD-) با موجودی زنده، رزرو و قیمت ریالی
+export async function fetchRndWarehouseStore() {
+  const { data, error } = await supabase.from('v_rnd_warehouse_overview').select('*').order('item_code', { ascending: true });
+  assertNoError({ error }, 'خطا در دریافت کالاهای انبار R&D — Migration 157 اجرا نشده است');
+  return data || [];
+}
+
+export async function saveRndWarehouseItem(payload) {
+  const res = await supabase.rpc('fn_rnd_save_warehouse_item', { p_payload: payload });
+  assertNoError(res, 'ثبت کالای R&D ناموفق بود');
+  return res.data;
+}
+
 export function downloadRndExcel(filename, headers, rows, title = 'گزارش R&D') { const html = brandedExcelTableHtml(title, headers, rows); const blob = new Blob([`\ufeff${html}`], { type: 'application/vnd.ms-excel;charset=utf-8' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url); }
 export function openRndPrintable(title, html) { const doc = brandedReportShell({ title, body: html, subtitle: 'گزارش رسمی R&D' }); const blob = new Blob([doc], { type: 'text/html;charset=utf-8' }); const url = URL.createObjectURL(blob); const win = window.open(url, '_blank'); if (!win) { const a = document.createElement('a'); a.href = url; a.download = `${title}.html`; a.click(); } }
 export function rndSafe(value) { return escapeHtml(value); }

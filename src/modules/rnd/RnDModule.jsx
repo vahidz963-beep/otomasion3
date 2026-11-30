@@ -5,7 +5,7 @@ import ReferralPanel from '../../components/referrals/ReferralPanel';
 import SharedFilesPanel from '../../components/shared/SharedFilesPanel';
 import { formatJalaliDate, formatJalaliDateTime, formatNumber, formatToman } from '../../lib/formatters';
 import { useRndData } from '../../hooks/useRndData';
-import { acceptRndOrder, archiveRndProject, createInternalRndProject, createRndStep, createRndTemplate, deleteRndCost, downloadRndExcel, openRndPrintable, rndSafe, saveRndCost, saveRndTest, setRndStage, updateRndStep, updateRndTemplate } from '../../lib/rndApi';
+import { acceptRndOrder, archiveRndProject, createInternalRndProject, createRndStep, createRndTemplate, deleteRndCost, downloadRndExcel, fetchRndWarehouseStore, openRndPrintable, rndSafe, saveRndCost, saveRndTest, saveRndWarehouseItem, setRndStage, updateRndStep, updateRndTemplate } from '../../lib/rndApi';
 import './RnDModule.css';
 import { getFriendlyErrorMessage, getTechnicalErrorMessage } from '../../lib/errorMessages';
 
@@ -66,7 +66,7 @@ export default function RnDModule({ lang = 'fa' }) {
   return <div className="rnd-page" dir="rtl" lang={lang}>
     <header className="rnd-hero"><div><div className="eyebrow">R&D · Projects · Tests · Costs</div><h1>R&D</h1><p>دریافت پروژه از سفارش یا پروژه داخلی، مدیریت مراحل، هزینه‌ها، تست‌ها و فایل‌های اشتراکی برای همه واحدها.</p></div><div className="rnd-actions"><button className="primary" onClick={() => setModal({ type:'internal' })}><Plus size={16}/> پروژه R&D</button><button onClick={() => setTab('flow')}><ListChecks size={16}/> مراحل پروژه</button><button onClick={data.refetch}><RefreshCw size={16}/> به‌روزرسانی</button></div></header>
     {notice && <div className="rnd-message">{notice}</div>}{data.loading && <div className="rnd-message">در حال دریافت اطلاعات R&D...</div>}{data.error && <div className="rnd-message error">{getFriendlyErrorMessage(data.error, 'دریافت اطلاعات R&D با خطا روبه‌رو شد.')}<br /><small dir="ltr">{getTechnicalErrorMessage(data.error)}</small></div>}
-    <nav className="rnd-tabs">{[['overview','نمای کلی'],['incoming','تأیید سفارش‌ها'],['flow','مراحل پروژه'],['projects','پروژه‌ها'],['costs','هزینه‌ها'],['tests','تست‌ها'],['refs','ارجاع و اسناد'],['settings','تنظیم مراحل']].map(([k,l])=><button key={k} className={tab===k?'active':''} onClick={()=>setTab(k)}>{l}</button>)}</nav>
+    <nav className="rnd-tabs">{[['overview','نمای کلی'],['incoming','تأیید سفارش‌ها'],['flow','مراحل پروژه'],['projects','پروژه‌ها'],['costs','هزینه‌ها'],['tests','تست‌ها'],['refs','ارجاع و اسناد'],['store','انبار R&D'],['settings','تنظیم مراحل']].map(([k,l])=><button key={k} className={tab===k?'active':''} onClick={()=>setTab(k)}>{l}</button>)}</nav>
 
     {!data.loading && tab==='overview' && <Overview kpis={kpis} projects={data.projects} incoming={data.incomingOrders} setTab={setTab} onSelect={setSelectedId}/>} 
     {!data.loading && tab==='incoming' && <IncomingOrders orders={data.incomingOrders} templates={data.templates} busy={busy} onAccept={(order)=>setModal({type:'accept',order})}/>} 
@@ -75,6 +75,7 @@ export default function RnDModule({ lang = 'fa' }) {
     {!data.loading && tab==='costs' && <CostsSection projects={data.projects} costs={data.costs} summary={data.costSummary} stock={data.stock} busy={busy} onAdd={(project)=>setModal({type:'cost',project})} onDelete={(cost)=>runAction(()=>deleteRndCost(cost.id,cost.rnd_project_id),'هزینه حذف شد.')} onArchiveProject={(project)=>setModal({type:'archiveProject',project})}/>} 
     {!data.loading && tab==='tests' && <TestsSection tests={data.tests} projects={data.projects} stages={data.stages} onNew={(project)=>setModal({type:'test',project})}/>} 
     {!data.loading && tab==='refs' && <div className="rnd-grid"><ReferralPanel sourceModule="rnd" title="ارجاع و اسناد R&D" defaultTarget="production" /></div>} 
+    {!data.loading && tab==='store' && <RndStoreSection notice={notice} setNotice={setNotice} runAction={(fn,msg)=>{setBusy(true);fn().then(()=>{setNotice(msg);}).catch(e=>setNotice(e.message||'خطا')).finally(()=>setBusy(false));}} />} 
     {!data.loading && tab==='settings' && <SettingsSection templates={data.templates} steps={data.templateSteps} busy={busy} onCreateTemplate={(payload)=>runAction(()=>createRndTemplate(payload),'قالب R&D ساخته شد.')} onUpdateTemplate={(id,patch)=>runAction(()=>updateRndTemplate(id,patch),'قالب R&D ذخیره شد.')} onCreateStep={(payload)=>runAction(()=>createRndStep(payload),'مرحله R&D اضافه شد.')} onUpdateStep={(id,patch)=>runAction(()=>updateRndStep(id,patch),'مرحله R&D ذخیره شد.')}/>} 
 
     {modal?.type==='accept' && <AcceptModal order={modal.order} templates={data.templates} busy={busy} onClose={()=>setModal(null)} onSubmit={(payload)=>runAction(()=>acceptRndOrder(payload),'سفارش وارد R&D شد.')}/>} 
@@ -126,3 +127,108 @@ function Empty({text='داده‌ای برای نمایش نیست.'}){return <d
 function Info({label,value}){return <div className="info"><span>{label}</span><b>{value||'—'}</b></div>}
 function Status({status}){return <span className={`status-pill ${status}`}>{DELIVERY_LABELS[status]||status||'—'}</span>}
 function formatDate(v){return formatJalaliDate(v)}function formatDateTime(v){return formatJalaliDateTime(v)}function formatMoney(v){return formatToman(v,'fa')}function safe(v){return rndSafe(v)}function stageName(s){return s.custom_name_fa||s.stage_name_fa||s.custom_stage_type||'مرحله'}function daysText(days,status){if(status==='completed')return'تکمیل';if(status==='cancelled')return'لغوشده';if(days==null)return'—';if(days<0)return`${formatNumber(Math.abs(days))} روز تأخیر`;if(days===0)return'امروز';return`${formatNumber(days)} روز مانده`}function priorityText(v){return Number(v)===1?'فوری':Number(v)===3?'کم‌اهمیت':'عادی'}
+
+/* ================= انبار R&D — همان انبار اصلی با هویت R&D (mig 157) ================= */
+function RndStoreSection({ notice, setNotice, runAction }) {
+  const [rows, setRows] = useState(null);
+  const [query, setQuery] = useState('');
+  const [editor, setEditor] = useState(null); // null | {} (جدید) | row (ویرایش)
+
+  async function reload() { setRows(await fetchRndWarehouseStore()); }
+  useEffect(() => { reload().catch((e) => setNotice(e.message || 'خطا در بارگذاری انبار R&D')); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return rows || [];
+    return (rows || []).filter((r) => `${r.item_code || ''} ${r.item_name_fa || ''} ${r.location || ''}`.toLowerCase().includes(needle));
+  }, [rows, query]);
+
+  const totals = useMemo(() => {
+    const list = rows || [];
+    return {
+      count: list.length,
+      value: list.reduce((sum, r) => sum + Number(r.current_qty || 0) * Number(r.current_sale_rial || 0), 0),
+      low: list.filter((r) => r.is_low_stock).length,
+    };
+  }, [rows]);
+
+  return <section className="rnd-grid">
+    <div className="rnd-kpis">
+      <div><small>اقلام R&D</small><b>{formatNumber(totals.count)}</b></div>
+      <div><small>ارزش ریالی کل (قیمت روز)</small><b dir="ltr">{new Intl.NumberFormat('fa-IR').format(Math.round(totals.value))} ریال</b></div>
+      <div className={totals.low ? 'warn' : ''}><small>کم‌موجود</small><b>{formatNumber(totals.low)}</b></div>
+      <div className="rnd-store-actions"><button className="primary" onClick={() => setEditor({})}><Plus size={15}/> کالای جدید R&D</button><button onClick={() => runAction(reload, 'فهرست انبار R&D به‌روزرسانی شد.')}><RefreshCw size={15}/> به‌روزرسانی</button></div>
+    </div>
+    <p className="rnd-store-hint">ورود کالاهای R&D با همان اسناد ورود انبار انجام می‌شود؛ کافی است گروه کالا «R&D» یا کد آن با «RD-» شروع شود تا خودکار در همین بخش نمایش داده شود — جریان ورود جداگانه‌ای لازم نیست.</p>
+    {notice && <div className="rnd-notice">{notice}</div>}
+    <div className="toolbar-line"><input value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="جست‌وجوی کد، نام یا مکان کالای R&D..."/></div>
+    {rows === null ? <p className="muted">در حال دریافت کالاهای R&D...</p> : filtered.length === 0 ? <p className="muted">هنوز کالایی با برچسب R&D ثبت نشده است؛ با «کالای جدید R&D» اولین قلم را بسازید.</p> : <div className="rnd-table-wrap"><table className="rnd-table">
+      <thead><tr><th>کد</th><th>کالا</th><th>واحد</th><th>مکان</th><th>موجودی</th><th>رزرو</th><th>آزاد</th><th>قیمت ریالی (روز)</th><th>مصرف R&D</th><th>وضعیت</th><th></th></tr></thead>
+      <tbody>{filtered.map((r) => <tr key={r.item_id} className={r.is_low_stock ? 'overdue' : ''}>
+        <td dir="ltr"><span className="code-pill">{r.item_code}</span></td>
+        <td><b>{r.item_name_fa}</b></td>
+        <td>{r.unit}</td>
+        <td>{r.location || '—'}</td>
+        <td><b>{formatNumber(r.current_qty)}</b></td>
+        <td className={Number(r.reserved_qty) > 0 ? 'negative' : ''}>{formatNumber(r.reserved_qty || 0)}</td>
+        <td className="positive">{formatNumber(r.available_qty || 0)}</td>
+        <td dir="ltr">{Number(r.current_sale_rial) > 0 ? `${new Intl.NumberFormat('fa-IR').format(Math.round(Number(r.current_sale_rial)))} ریال` : '—'}</td>
+        <td>{formatNumber(r.rnd_consumed_qty || 0)} {r.unit}</td>
+        <td>{r.is_low_stock ? <span className="low-badge">کم‌موجود</span> : <span className="ok-badge">موجود</span>}</td>
+        <td><button onClick={() => setEditor(r)}>ویرایش / ورود</button></td>
+      </tr>)}</tbody>
+    </table></div>}
+    {editor && <RndStoreItemModal row={editor} busy={notice.includes('در حال')} onClose={() => setEditor(null)} onSaved={(msg) => { setEditor(null); runAction(reload, msg); }} />}
+  </section>;
+}
+
+function RndStoreItemModal({ row, onClose, onSaved }) {
+  const isNew = !row?.item_id;
+  const [form, setForm] = useState({
+    item_code: row?.item_code || '',
+    item_name_fa: row?.item_name_fa || '',
+    unit: row?.unit || 'عدد',
+    location: row?.location || '',
+    min_stock_threshold: row?.min_stock_threshold ?? 0,
+    receive_qty: '',
+    receive_note: '',
+    price_currency: 'CNY',
+    base_cost_price: '',
+    base_sale_price: '',
+  });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  function patch(key, value) { setForm((c) => ({ ...c, [key]: value })); }
+  async function submit(e) {
+    e.preventDefault(); setBusy(true); setError('');
+    try {
+      const payload = { id: row?.item_id || '', item_code: form.item_code, item_name_fa: form.item_name_fa, unit: form.unit, location: form.location, min_stock_threshold: form.min_stock_threshold };
+      if (Number(form.receive_qty) > 0) { payload.receive_qty = form.receive_qty; payload.receive_note = form.receive_note; }
+      if (!isNew && String(form.price_currency).toUpperCase() !== row?.price_currency && Number(form.base_cost_price) >= 0 && Number(form.base_sale_price) >= 0 && (Number(form.base_cost_price) > 0 || Number(form.base_sale_price) > 0)) { payload.price_currency = form.price_currency; payload.base_cost_price = form.base_cost_price; payload.base_sale_price = form.base_sale_price; }
+      if (isNew && Number(form.base_cost_price) > 0) { payload.price_currency = form.price_currency; payload.base_cost_price = form.base_cost_price; payload.base_sale_price = form.base_sale_price; }
+      const saved = await saveRndWarehouseItem(payload);
+      onSaved(isNew ? `کالای ${saved?.item_code || ''} در انبار R&D ثبت شد.` : 'کالای R&D ویرایش/ورود شد.');
+    } catch (err) { setError(err.message || 'خطا'); } finally { setBusy(false); }
+  }
+  return <div className="rnd-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="rnd-modal" role="dialog" aria-modal="true">
+      <header><h3>{isNew ? 'کالای جدید انبار R&D' : `${row.item_code} — ویرایش / ورود موجودی`}</h3><button type="button" aria-label="بستن" onClick={onClose}>×</button></header>
+      <form onSubmit={submit} className="rnd-modal-body">
+        <div className="rnd-form-grid">
+          <label className="rnd-field"><span>کد کالا {isNew ? '(خالی = خودکار RD-####)' : ''}</span><input dir="ltr" value={form.item_code} readOnly={!isNew} onChange={(e) => patch('item_code', e.target.value)}/></label>
+          <label className="rnd-field"><span>نام کالا</span><input required value={form.item_name_fa} onChange={(e) => patch('item_name_fa', e.target.value)}/></label>
+          <label className="rnd-field"><span>واحد</span><select value={form.unit} onChange={(e) => patch('unit', e.target.value)}><option>عدد</option><option>متر</option><option>گرم</option><option>ست</option><option>برگه</option></select></label>
+          <label className="rnd-field"><span>مکان در انبار</span><input value={form.location} onChange={(e) => patch('location', e.target.value)}/></label>
+          <label className="rnd-field"><span>نقطه سفارش</span><input type="number" min="0" step="1" value={form.min_stock_threshold} onChange={(e) => patch('min_stock_threshold', e.target.value)}/></label>
+          <label className="rnd-field"><span>{isNew ? 'موجودی اولیه' : 'ورود موجودی جدید'}</span><input type="number" min="0" step="0.01" value={form.receive_qty} onChange={(e) => patch('receive_qty', e.target.value)}/></label>
+          {!isNew && <label className="rnd-field full"><span>یادداشت ورود</span><input value={form.receive_note} onChange={(e) => patch('receive_note', e.target.value)} placeholder="مثلاً رسید خرید R&D"/></label>}
+          {isNew && <><label className="rnd-field"><span>ارز قیمت</span><select value={form.price_currency} onChange={(e) => patch('price_currency', e.target.value)}><option value="CNY">یوان</option><option value="USD">دلار</option></select></label>
+          <label className="rnd-field"><span>بهای خرید</span><input type="number" min="0" step="0.01" value={form.base_cost_price} onChange={(e) => patch('base_cost_price', e.target.value)}/></label>
+          <label className="rnd-field"><span>بهای فروش</span><input type="number" min="0" step="0.01" value={form.base_sale_price} onChange={(e) => patch('base_sale_price', e.target.value)}/></label></>}
+        </div>
+        {error && <p className="rnd-error">{error}</p>}
+        <footer><button type="button" onClick={onClose}>انصراف</button><button type="submit" className="primary" disabled={busy}>{busy ? 'در حال ثبت…' : 'ثبت در انبار R&D'}</button></footer>
+      </form>
+    </div>
+  </div>;
+}

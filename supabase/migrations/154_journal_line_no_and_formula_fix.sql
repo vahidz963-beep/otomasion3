@@ -12,6 +12,11 @@
 -- ---------- (1) journal line numbers ----------
 alter table public.finance_journal_lines add column if not exists line_no int;
 
+-- بک‌فیل در تراکنش با فلگ داخلی رسمی سیستم اجرا می‌شود (همان مکانیزم RPCهای
+-- اصلاح/ابطال حواله مستقیم در mig 133) تا گارد fn_guard_direct_expense_financial_rows
+-- بک‌فیل صرفاً شماره‌ای را به‌عنوان «تغییر اجزای مالی» بلاک نکند؛ مقادیر مالی دست نمی‌خورند.
+begin;
+set local app.direct_expense_internal = '1';
 with ordered as (
   select id, row_number() over (partition by entry_id order by created_at asc, id asc) as rn
   from public.finance_journal_lines
@@ -20,6 +25,7 @@ update public.finance_journal_lines l
 set line_no = o.rn
 from ordered o
 where l.id = o.id and l.line_no is null;
+commit;
 
 create unique index if not exists uq_finance_journal_lines_entry_line
   on public.finance_journal_lines(entry_id, line_no);

@@ -380,3 +380,40 @@
 .calc-board-result > div { border-color: #e1e6e9; border-radius: 11px; background: #f7f9fb; }
 .calc-board-result .total { background: linear-gradient(135deg,#0d1f35,#1e4768); border: 0; }
 @media(max-width:760px){ .calc-result-head { border-radius: 12px; } }
+
+/* ============================================================
+   PAGE PARITY — کل صفحهٔ محاسبه‌گر اتوماسیون دقیقاً با تم سایت
+   هدر سرمه‌ای گرادیان با ابرش طلایی، کارت‌های سفید 16px، دکمهٔ
+   اصلی سایت (سرمه‌ای + نوار طلایی)، فرم‌ها و جدول‌ها با بوردرهای
+   #d4dce1/#e4eaf1 — همان حس‌وحال aryaman-calculator.
+   ============================================================ */
+.calc-hero { border-radius: 18px; background: linear-gradient(135deg,#0d1f35,#1e4768); box-shadow: 0 10px 35px rgba(16,36,61,.16); }
+.calc-hero:after { display: none; }
+.calc-eyebrow { color: #f8d348; }
+.calc-tabs { border-color: #dbe2e6; border-radius: 16px; box-shadow: 0 8px 22px rgba(16,36,61,.06); }
+.calc-card { border-color: #dbe2e6; border-radius: 16px; box-shadow: 0 8px 22px rgba(16,36,61,.06); }
+.calc-card-title h2 { color: #122a44; }
+.calc-card-title svg, .calc-section-heading svg { color: #16304d; }
+.calc-sync-badge { border-color: #dbe2e7; color: #68747e; }
+.calc-order-type button.active, .calc-mode-switch button.active { background: linear-gradient(135deg,#0d1f35,#1e4768); color: #fff; border-bottom: 2px solid #f2b705; box-shadow: none; }
+.calc-field input, .calc-field select, .calc-toolbar select, .calc-winding-table input, .calc-winding-table select { border-color: #d4dce1; }
+.calc-field input:focus, .calc-field select:focus, .calc-winding-table input:focus, .calc-winding-table select:focus { border-color: #28517f; box-shadow: 0 0 0 3px rgba(40,81,127,.12); }
+.calc-check input, .calc-feature-grid input, .calc-flag-action input { accent-color: #16304d; }
+.calc-primary { background: linear-gradient(135deg,#0d1f35,#1e4768); border-bottom: 3px solid #f2b705; border-radius: 13px; box-shadow: none; }
+.calc-primary:hover:not(:disabled) { filter: brightness(1.18); }
+.calc-secondary { background: #fff; border: 1px solid #c9d5de; color: #16304d; border-radius: 11px; }
+.calc-secondary:hover:not(:disabled) { background: #f2f6f9; }
+.calc-winding-table th { background: #f5f7f8; color: #596773; border-bottom: 1px solid #d9e0e5; }
+.calc-winding-table td { border-bottom-color: #e4eaf1; }
+.calc-winding-footer button { background: #fff; border: 1px solid #c9d5de; color: #16304d; border-radius: 11px; }
+.calc-winding-footer button:hover:not(:disabled) { background: #f2f6f9; }
+.calc-table-scroll { border-color: #dce2e6; }
+.calc-live-fill { background: #fff; border: 1px solid #dce2e6; border-radius: 13px; box-shadow: 0 5px 14px rgba(16,36,61,.07); }
+.calc-test-data { border: 1px solid #dce2e6; border-radius: 13px; background: #fff; }
+.calc-result-head .calc-price strong { color: #f8d348; }
+.calc-result-head .calc-price small, .calc-result-head .calc-price span { color: #c5d1da; }
+.calc-icon { border-color: #d4dce1; }
+.calc-health-grid > div, .calc-component-card, .calc-wire-grid article { border-color: #dde4ea; border-radius: 14px; }
+.calc-modal { border-radius: 18px; }
+.calc-secret-banner { background: linear-gradient(135deg,#0d1f35,#1e4768); border-radius: 13px; }
+.calc-secret-banner svg { color: #f8d348; }

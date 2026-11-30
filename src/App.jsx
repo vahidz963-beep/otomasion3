@@ -94,9 +94,33 @@ function ConnectionStatus({ lang = 'fa' }) {
   return <span title={online ? 'ارتباط اینترنتی برقرار است' : 'ارتباط اینترنتی قطع است؛ فرم‌ها را نبندید و بعداً دوباره تلاش کنید'} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderRadius: 999, padding: '4px 9px', background: online ? '#e5f3eb' : '#fff1d6', color: online ? '#25694a' : '#8a5c10', fontSize: 11, fontWeight: 900, whiteSpace: 'nowrap' }}><i style={{ width: 8, height: 8, borderRadius: 999, background: online ? '#22a06b' : '#c9932b', display: 'inline-block' }} />{label}</span>;
 }
 
+/* بستن سراسری پنجره‌ها با کلید Escape — در «تمام» ماژول‌های اتوماسیون.
+   بالاترین پنجرهٔ باز (آخری در DOM) پیدا می‌شود: اول دکمهٔ بستن آن کلیک می‌شود؛
+   اگر نبود رویداد mousedown روی خود backdrop ارسال می‌شود که همهٔ پوسته‌های
+   مودال (finance/orders/warehouse/office/rnd/production/dashboard/calculator)
+   با شرط target===currentTarget همان را «کلیک بیرون پنجره» می‌دانند و می‌بندند. */
+const MODAL_BACKDROP_SELECTOR = '.finance-modal-backdrop, .finance-detail-modal-backdrop, .calc-modal-backdrop, .dashboard-modal-backdrop, .office-modal-backdrop, .orders-modal-backdrop, .production-modal-backdrop, .rnd-modal-backdrop, .warehouse-modal-backdrop';
+
+function useGlobalModalEscape() {
+  useEffect(() => {
+    const handler = (event) => {
+      if (event.key !== 'Escape') return;
+      const backdrops = document.querySelectorAll(MODAL_BACKDROP_SELECTOR);
+      if (!backdrops.length) return;
+      const top = backdrops[backdrops.length - 1];
+      const closeButton = top.querySelector('.detail-close-btn, [aria-label="بستن"], header button');
+      if (closeButton) closeButton.click();
+      else top.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, []);
+}
+
 function AppShell() {
   const { user, profile, loading, signOut } = useAuth();
   const [activeModule, setActiveModule] = useState('dashboard');
+  useGlobalModalEscape();
 
   const lang = profile?.preferred_language || 'fa';
   const isResetRoute = window.location.pathname === '/reset-password';

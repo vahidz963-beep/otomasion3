@@ -372,4 +372,16 @@ const netlifyConfig = read('netlify.toml');
 assert.doesNotMatch(netlifyConfig, /scheduled-system-backup/);
 assert.match(netlifyConfig, /scheduled-backup-cleanup/);
 
+// همهٔ پنجره‌ها باید قابل بستن باشند: × ، بستن، کلیک بیرون و Escape (سراسری).
+const accountingSource = read('src/modules/accounting/AccountingModule.jsx');
+assert.match(accountingSource, /<LoanInstallmentDetailModal installment=\{loanInstallmentDetail\} busy=\{busy\} onClose=\{\(\) => setLoanInstallmentDetail\(null\)\}/, 'installment detail modal must receive onClose (bug: window could never be closed)');
+const financeForms = read('src/modules/accounting/AccountingForms.jsx');
+assert.match(financeForms, /aria-label="بستن" onClick=\{onClose\}/, 'FinanceModal close button is labelled for a11y and global Escape');
+const appSource = read('src/App.jsx');
+assert.match(appSource, /useGlobalModalEscape/, 'App wires the global Escape-to-close handler');
+for (const backdrop of ['.finance-modal-backdrop', '.finance-detail-modal-backdrop', '.calc-modal-backdrop', '.dashboard-modal-backdrop', '.office-modal-backdrop', '.orders-modal-backdrop', '.production-modal-backdrop', '.rnd-modal-backdrop', '.warehouse-modal-backdrop']) {
+  assert.match(appSource, new RegExp(backdrop.replace(/-/g, '\\-')), `Escape handler covers ${backdrop}`);
+}
+assert.match(appSource, /detail-close-btn, \[aria-label="بستن"\], header button/, 'Escape prefers the explicit close control, falls back to backdrop mousedown');
+
 console.log('UI_WORKFLOW_REGRESSIONS_OK');

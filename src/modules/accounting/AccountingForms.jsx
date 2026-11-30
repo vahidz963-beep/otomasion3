@@ -17,7 +17,7 @@ export function FinanceModal({ title, onClose, children, footer }) {
       <div className="finance-modal" role="dialog" aria-modal="true">
         <header className="finance-modal-header">
           <h3>{title}</h3>
-          <button type="button" onClick={onClose}>×</button>
+          <button type="button" aria-label="بستن" onClick={onClose}>×</button>
         </header>
         <div className="finance-modal-body">{children}</div>
         <footer className="finance-modal-footer">{footer}</footer>

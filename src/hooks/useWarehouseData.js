@@ -32,7 +32,7 @@ export function useWarehouseData() {
     const [stockRes, pricingRes, docsRes, snapshotsRes, inactiveRes, referralsRes, shipmentsRes, categoriesRes] = await Promise.all([
       supabase
         .from('v_warehouse_current_stock')
-        .select('item_id, item_code, item_name_fa, item_name_en, item_group, category, unit, location, reorder_point, min_stock_threshold, unit_price_estimate, price_currency, current_qty, total_in, total_out, last_movement_at, last_synced_at, is_low_stock, stock_value_estimate')
+        .select('item_id, item_code, item_name_fa, item_name_en, item_group, category, unit, location, reorder_point, min_stock_threshold, unit_price_estimate, price_currency, current_qty, reserved_qty, available_for_sale_qty, total_in, total_out, last_movement_at, last_synced_at, is_low_stock, stock_value_estimate')
         .order('item_code', { ascending: true }),
       supabase
         .from('v_warehouse_currency_prices')
