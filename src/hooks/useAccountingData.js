@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
+import { fetchOrderTrackingSummary } from '../lib/financeApi';
 
 const emptyDashboard = {
   receivable_total: 0,
@@ -520,13 +521,9 @@ export function useFinanceDocumentBundle(documentId) {
       partyError = partyRes.error;
     }
     if (documentRes.data?.related_order_id) {
-      const orderRes = await supabase
-        .from('v_order_tracking')
-        .select('id, order_code, customer_name, contact_phone, customer_city, title_fa')
-        .eq('id', documentRes.data.related_order_id)
-        .maybeSingle();
-      order = orderRes.data || null;
-      orderError = orderRes.error;
+      try {
+        order = await fetchOrderTrackingSummary(documentRes.data.related_order_id);
+      } catch (orderErr) { orderError = orderErr; }
     }
 
     const firstError = [documentRes, itemsRes, allocationsRes, eventsRes, referralsRes, ioRes, { error: partyError }, { error: orderError }].find((r) => r.error)?.error;

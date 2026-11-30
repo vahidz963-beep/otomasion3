@@ -3,7 +3,7 @@
  * Plugin Name: Aryaman Warehouse Bridge
  * Plugin URI:  https://aryaman-co.ir
  * Description: پل همگام‌سازی انبار اتوماسیون آریامن (Supabase) با ووکامرس — رزرو پس از پرداخت، کسر پس از پایان تولید، آزادسازی پس از لغو، همگام‌سازی موجودی دوطرفه با صف تلاش مجدد، HMAC و لاگ کامل.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Author: Aryaman Automation
  * Text Domain: aryaman-warehouse-bridge
  * Requires PHP: 7.4

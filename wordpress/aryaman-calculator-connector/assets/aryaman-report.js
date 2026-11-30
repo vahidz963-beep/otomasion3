@@ -9,7 +9,7 @@ const TransformerDiagram = (function () {
   var G = {
     pinSpacing: 58, minInterior: 170, coreTop: 100, coreLeft: 45, coreWidth: 350, coreRadius: 18,
     labelMargin: 90, pinInset: 34, coilOffset: 55, nestStep: 27.5, loopStep: 15, bulge: 13,
-    titleGap: 30, pinDotR: 4.5, pinLabelGap: 13, gridStep: 3, pad: 3
+    titleGap: 30, pinDotR: 4.5, pinLabelGap: 13, gridStep: 3, pad: 3 /* طرح تأییدشدهٔ v2: 13px */
   };
   var COLOR = { ink: '#16325c', paper: '#fbfaf6', accent: '#c1440e', muted: '#7f9cd6' };
   /* پالت سیم‌پیچ: آبی و مشکی — تم رسمی. همه سیم‌پیچ‌ها آبی؛ فقط سیم‌پیچ‌های
@@ -108,6 +108,9 @@ const TransformerDiagram = (function () {
 
   function buildScene(config) {
     var left = config.left, right = config.right, total = left + right;
+    /* فاصلهٔ شمارهٔ پایه قابل تنظیم per-render: نمای زندهٔ سایت ۲۰px (مقیاس نمایش کوچک‌تر است)؛
+       PDF و پیش‌فرض = ۱۳px طرح تأییدشده — هندسهٔ مشترک دست‌نخورده می‌ماند */
+    var labelGap = Number(config && config.pinLabelGap) > 0 ? Number(config.pinLabelGap) : G.pinLabelGap;
     var pinErrs = validatePins(left, right);
     if (pinErrs.length) return { width: 0, height: 0, ops: [], errors: pinErrs.map(function (m) { return { message: m }; }), windings: [], pins: {} };
 
@@ -156,8 +159,8 @@ const TransformerDiagram = (function () {
       var p = pins[n];
       ops.push(circleOp(p.x, p.y, G.pinDotR, { fill: COLOR.ink, stroke: COLOR.ink, width: 1.2 }));
       /* فاصلهٔ کامل نقطه↔عدد: عدد از لبهٔ نقطه حداقل labelGap فاصله دارد */
-      var nx = p.side === 'left' ? p.x - G.pinLabelGap : p.x + G.pinLabelGap;
-      ops.push(textOp(nx, p.y + 5, n, { size: 16, align: p.side === 'left' ? 'end' : 'start', halo: false }));
+      var nx = p.side === 'left' ? p.x - labelGap : p.x + labelGap;
+      ops.push(textOp(nx, p.y + 5, n, { size: 15, align: p.side === 'left' ? 'end' : 'start', halo: true }));
       obstacles.push(rect(p.x - 6, p.y - 6, p.x + 6, p.y + 6));
       obstacles.push(p.side === 'left' ? rect(p.x - 34, p.y - 10, p.x - 10, p.y + 7) : rect(p.x + 10, p.y - 10, p.x + 34, p.y + 7));
     }
@@ -208,8 +211,11 @@ const TransformerDiagram = (function () {
         /* N همیشه در ستون مشترک «وسط فاصلهٔ پایه تا بیرونی‌ترین کویل» — هیچ‌وقت روی خط کویل سیم‌پیچ دیگر نمی‌نشیند */
         var numX = (pS.x + baseX) / 2;
         /* تعداد دور: عمودی وسط ارتفاع کویل خودش — اندازه/فاصلهٔ نهایی در حلال پس‌پردازشی */
+        /* تعداد دور: عمودی وسط ارتفاع کویل خودش، ۱۲px از نوک قوس — اندازه/جای نهایی در پاس پس‌پردازشی
+           (فیکس باگ ابزار: turnsX/turnsFinalY/turnsSize در diagram2-improved.html هرگز مقدار اولیه نمی‌گرفتند) */
         nPlacements.push({ side: side, y: midC + 5, spanTop: yTop, spanBottom: yBottom, numX: numX, index: w.index,
-          coilX: coilX, dir: dir, pinX: pS.x, baseX: baseX, turnsY: midC, turnsText: w.turns > 0 ? w.turns + 'T' : null });
+          coilX: coilX, dir: dir, pinX: pS.x, baseX: baseX, turnsY: midC, turnsText: w.turns > 0 ? w.turns + 'T' : null,
+          turnsX: coilX + dir * (G.bulge + 12), turnsFinalY: midC, turnsSize: 13 });
         return;
       }
 
@@ -244,6 +250,7 @@ const TransformerDiagram = (function () {
       var nX2 = [xL + 40, midX + 50, xR - 55].find(function (cx) { return stripFree(cx, nY2, 12, 9, placed.left, 1); }) || xL + 40;
       ops.push(textOp(nX2, nY2, 'N' + w.index, { size: 14, weight: 700, color: COLOR.accent, align: 'middle', halo: true }));
       if (w.turns > 0) {
+        /* تعداد دور دوسمتی — عمودی بالای قوس‌های کویل (مطابق فایل تأییدشده) */
         var tTxt2 = w.turns + 'T';
         var tHH2 = tTxt2.length * 13 * 0.62 / 2 + 2;
         var tY2 = yMid - G.bulge - 4 - tHH2;
@@ -262,6 +269,13 @@ const TransformerDiagram = (function () {
       var fullList = placed[side];
       var items = nPlacements.filter(function (np) { return np.side === side; })
         .sort(function (a, b) { return (b.spanBottom - b.spanTop) - (a.spanBottom - a.spanTop); });
+
+      /* تعداد دور تودرتو: کویل با همسایهٔ داخلی → فونت ۹ وسط کریدور امن ۱۱.۵px بین نوک قوس خودش و پایهٔ کویل داخلی */
+      items.forEach(function (np) {
+        if (!np.turnsText) return;
+        var nested = fullList.some(function (en) { return en !== np && Math.abs((en.coilX - np.coilX) * np.dir - G.nestStep) < 0.5; });
+        if (nested) { np.turnsSize = 9; np.turnsX = np.coilX + np.dir * (G.bulge + (G.nestStep - G.bulge) / 2); }
+      });
 
       /* span یکسان (هم‌مرکز) → اولی لبهٔ پایه، دومی لبهٔ کویل، بقیه روی ستون میانی با فاصلهٔ عمودی ۲۰px — هیچ‌کدام حذف نمی‌شوند */
       var spanGroups = {};
@@ -394,6 +408,7 @@ const TransformerDiagram = (function () {
       items.forEach(function (np) {
         ops.push(textOp(np.numX, np.finalY, 'N' + np.index, { size: 14, weight: 700, color: COLOR.accent, align: 'middle', halo: true }));
         if (np.turnsText) {
+          /* تعداد دور — عمودی (۹۰°) وسط ارتفاع کویل خودش (مطابق فایل تأییدشده diagram2) */
           ops.push({ t: 'rotate', deg: -90, cx: np.turnsX, cy: np.turnsFinalY });
           ops.push(textOp(np.turnsX, np.turnsFinalY, np.turnsText, { size: np.turnsSize || 13, weight: 700, color: COLOR.ink, align: 'middle', halo: true }));
           ops.push({ t: 'rotate', deg: 0, cx: np.turnsX, cy: np.turnsFinalY });
@@ -562,6 +577,7 @@ function buildPinDiagramSvg(bobbin, engineering, options = {}) {
     right: Number(bobbin.pins_right),
     view: 'top',
     allowCrossSide: true,
+    pinLabelGap: Number(options.pinLabelGap) || 0,
     title: options.lang === 'en' ? 'Top View — Pins & Windings' : 'نمای بالا',
     windings: rows.map((row, index) => ({
       name: options.lang === 'en' ? `N${index + 1}` : row.name,
@@ -651,6 +667,16 @@ table{border-collapse:collapse}
 .ds-info tr:nth-child(even) td{background:#f3f7fc}
 .ds-info td.k{width:44%;color:#33475c;font-weight:700}
 .ds-info td.v{font-weight:800}
+.ds-price-grid{max-width:150mm;margin:0 auto;display:grid;grid-template-columns:1fr 1fr;border:.35mm solid #c9d3e0;border-radius:3mm;overflow:hidden}
+.ds-price-cell{display:grid;gap:1.2mm;justify-items:center;text-align:center;background:#fff;color:#1d3a5f;padding:3.2mm 4.5mm}
+.ds-price-cell:nth-child(even){border-left:.3mm solid #c9d3e0}
+.ds-price-cell:nth-child(n+3){border-top:.3mm solid #c9d3e0}
+.ds-price-cell .lbl{font-size:8pt;font-weight:700;letter-spacing:.3pt}
+.ds-price-cell .val{font-size:13pt;font-weight:800}
+.ds-price-cell.navy{background:#1d3a5f;color:#fff}
+.ds-price-cell.gold{background:#f2c53d;color:#142b45}
+.ds-price-cell.gold .lbl{color:#3d3222}
+.ds-price-cell.gold .val{font-size:15pt}
 .ds-wind{width:100%;font-size:8.2pt;text-align:center}
 .ds-wind thead th{background:linear-gradient(180deg,#28517f,#1d3a5f);color:#fff;padding:1.8mm 1.5mm;font-weight:700;border-left:.3mm solid #2d4d76}
 .ds-wind thead th:last-child{border-left:none}
@@ -662,6 +688,8 @@ table{border-collapse:collapse}
 .ds-diagrams{display:grid;grid-template-columns:1fr 1fr;gap:3.5mm;align-items:stretch}
 .ds-diagram{border:.4mm solid #aebfd4;border-radius:3mm;background:#fdfcf7;padding:2mm;display:flex;flex-direction:column;height:74mm;box-shadow:0 .6mm 1.8mm rgba(29,58,95,.12)}
 .ds-diagram .ds-fig svg{object-fit:contain}
+.ds-diagram-pin{height:auto;min-height:74mm}
+.ds-diagram-pin svg{width:100%;height:auto;display:block}
 .ds-diagram h3{font-size:8.8pt;color:#1d3a5f;font-weight:800;text-align:center;margin-bottom:1.2mm;border-bottom:.3mm solid #e3d9b8;padding-bottom:.8mm}
 .ds-diagram .ds-fig{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
 .ds-diagram svg{width:100%;height:100%;max-height:100%}
@@ -715,11 +743,13 @@ table{border-collapse:collapse}
     return rows.map((row) => `<tr><td class="name">N${enNum(row.line_no, 0)} · ${escA(windingNameEn(row.name, row.line_no))}</td><td>${enNum(row.start_pin, 0)}</td><td>${enNum(row.end_pin, 0)}</td><td>${enNum(row.turns, 0)}</td><td>${enNum(row.wire_diameter_mm, 2)}${row.awg ? ` (AWG ${enNum(row.awg, 0)})` : ''}</td><td>${enNum(row.strands, 0)}</td><td>${enNum(row.calculated_layers, 0)}</td><td>${enNum(wraps, 0)}</td><td><span class="dir">${row.direction === 'ccw' ? 'CCW' : 'CW'}</span></td></tr>`).join('');
   }
   function orderSummary(engineering, publicResult, quantity) {
-    return `<div class="ds-wrap"><table class="ds-info"><thead><tr><th>Item</th><th>Value</th></tr></thead><tbody>
-    <tr><td class="k">Unit Price — One Transformer</td><td class="v">${irr(publicResult?.unit_sale_rial)}</td></tr>
-    <tr><td class="k">Total Order Price</td><td class="v">${irr(publicResult?.total_sale_rial)}</td></tr>
-    <tr><td class="k">Total Order Quantity</td><td class="v">${enInt(quantity)} pcs</td></tr>
-  </tbody></table></div>`;
+    /* بخش ۶ — جدول ۲×۲: ردیف اول تعداد/قیمت یک ترانس، ردیف دوم تعداد کل سفارش و قیمت کل سفارش (طلایی) */
+    return `<div class="ds-price-grid">
+    <div class="ds-price-cell"><span class="lbl">Quantity — One Transformer</span><b class="val">1 pcs</b></div>
+    <div class="ds-price-cell navy"><span class="lbl">Total Order Quantity</span><b class="val">${enInt(quantity)} pcs</b></div>
+    <div class="ds-price-cell"><span class="lbl">Unit Price — One Transformer</span><b class="val">${irr(publicResult?.unit_sale_rial)}</b></div>
+    <div class="ds-price-cell gold"><span class="lbl">Total Order Price</span><b class="val">${irr(publicResult?.total_sale_rial)}</b></div>
+  </div>`;
   }
   function optionalSections(testData) {
     const t = testData || {};
@@ -755,7 +785,7 @@ table{border-collapse:collapse}
       ['Core Material', valueOrDash(data.core?.material)],
       ['Bobbin', bobbin.pins_left ? `${enNum(bobbin.pins_left, 0)}+${enNum(bobbin.pins_right, 0)} ${escA(bobbin.mount_orientation || '')}` : valueOrDash(data.bobbinLabel)],
       ['Ae', Number(data.core?.effective_area_mm2) > 0 ? `${enNum(data.core.effective_area_mm2)} mm²` : '—'],
-      ['Air Gap', data.hasGap ? (data.core?.assembly_method === 'ماشینی' ? 'Yes (machine)' : 'Yes') : '—'],
+      ['Air Gap', data.hasGap ? (data.gapValueUm ? 'Yes — ' + enInt(data.gapValueUm) + ' µm' : (data.core?.assembly_method === 'ماشینی' ? 'Yes (machine)' : 'Yes')) : '—'],
     ];
     return `<section class="page ds-ltr">
     ${reportHeader('Switching Transformer Datasheet', '', docCode)}
@@ -775,7 +805,7 @@ table{border-collapse:collapse}
     ${sectionTitle(4, 'Transformer Diagrams')}
     <div class="ds-diagrams">
       <article class="ds-diagram"><h3>Figure 1 — Window Fill</h3><div class="ds-fig">${data.fillSvg || '<p class="ds-none">Diagram unavailable.</p>'}</div><div class="ds-legend">${(data.engineering?.rows || []).map((row, index) => `<span><i style="background:${escA(row.color)}"></i>N${index + 1} ${escA(windingNameEn(row.name, index + 1))} · ${enNum(row.turns, 0)}T · ${enNum(row.calculated_layers, 0)}L</span>`).join('')}<span class="gold"><i></i>Insulation strip</span></div></article>
-      <article class="ds-diagram"><h3>Figure 2 — Top View · Pinout &amp; Windings</h3><div class="ds-fig">${data.pinSvg || '<p class="ds-none">Diagram unavailable.</p>'}</div></article>
+      <article class="ds-diagram ds-diagram-pin"><h3>Figure 2 — Top View · Pinout &amp; Windings</h3><div class="ds-fig">${data.pinSvg || '<p class="ds-none">Diagram unavailable.</p>'}</div></article>
     </div>
     ${optionalSections(data.testData)}
     ${sectionTitle(6, 'Order Summary')}

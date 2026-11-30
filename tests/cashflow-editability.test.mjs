@@ -60,7 +60,10 @@ assert.match(accounting, /<Info label="روش" value=\{methodLabel\(payment\?\.m
 // 6) The payment form understands internal account transfers end to end.
 const forms = read('src/modules/accounting/AccountingForms.jsx');
 assert.match(forms, /<option value="account_transfer">انتقال بین حساب‌ها<\/option>/);
-assert.match(forms, /transfer_to_bank_account_id: method === 'bank_transfer' \|\| method === 'account_transfer' \? current\.transfer_to_bank_account_id : ''/);
+assert.match(forms, /let destination = method === 'bank_transfer' \|\| method === 'account_transfer' \? current\.transfer_to_bank_account_id : ''/);
+assert.match(forms, /destination = \(accounts\.find\(\(account\) => account\.id && account\.id !== source\) \|\| \{\}\)\.id \|\| ''/, 'account_transfer auto-picks a different destination so submit is never silently disabled');
+assert.match(forms, /transfer_to_bank_account_id: destination,/);
+assert.match(forms, /— انتخاب حساب مقصد —/, 'destination select must expose an explicit empty option (no phantom first-account display)');
 assert.match(forms, /transfer_to_bank_account_id: payment\.method === 'bank_transfer' \|\| payment\.method === 'account_transfer' \? payment\.transfer_to_bank_account_id \|\| null : null/);
 assert.match(forms, /const transferMethod = payment\.method === 'bank_transfer' \|\| payment\.method === 'account_transfer';/);
 assert.match(forms, /payment\.method === 'account_transfer'\s*\n\s*\? Boolean\(payment\.transfer_to_bank_account_id\) && payment\.transfer_to_bank_account_id !== payment\.bank_account_id/);
@@ -102,5 +105,5 @@ assert.match(accounting, /mode === 'document' \? \{ mode, loanId: installment\.l
 assert.match(accounting, /function JournalEntryModal\(/, 'journal entry viewer exists');
 assert.match(accounting, /جریانات سند حسابداری/);
 assert.match(accounting, /loan-voucher-btn/, 'installment voucher cell is clickable');
-assert.match(accounting, /ledger-voucher-btn/, 'cashflow rows expose their voucher under the description');
+assert.doesNotMatch(accounting, /ledger-voucher-btn/, 'doc numbers must not appear inside the description column (user request) — the ledger row shows payment_number in its own شماره column');
 assert.match(accounting, /onDeleteInstallmentPayment/, 'installments expose a safe delete for with/without-document payments');

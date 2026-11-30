@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Aryaman Calculator Connector
  * Description: اتصال امن مرکز محاسبه آریامن به WordPress/WooCommerce؛ قیمت‌گذاری فقط از Supabase Edge Function و با امضای HMAC انجام می‌شود.
- * Version: 1.8.2
+ * Version: 1.8.6
  * Author: Aryaman
  * Requires at least: 5.8
  * Requires PHP: 7.4
@@ -12,7 +12,7 @@
 defined('ABSPATH') || exit;
 
 final class Aryaman_Calculator_Connector {
-    const VERSION = '1.8.2';
+    const VERSION = '1.8.6';
     const OPTION = 'aryaman_calculator_connector';
     const REST_NS = 'aryaman-calculator/v1';
     const QUOTE_META = '_aryaman_quote_id';
@@ -276,6 +276,7 @@ final class Aryaman_Calculator_Connector {
             'customer_email' => sanitize_email($raw['customer_email'] ?? ''),
             'project_title' => sanitize_text_field($raw['project_title'] ?? ''),
             'has_gap' => !empty($raw['has_gap']),
+            'gap_value_um' => !empty($raw['has_gap']) && isset($raw['gap_value_um']) && (float) $raw['gap_value_um'] > 0 ? round((float) $raw['gap_value_um'], 1) : null,
             'windings' => $windings,
         ];
     }
@@ -426,6 +427,11 @@ final class Aryaman_Calculator_Connector {
         $status = wp_remote_retrieve_response_code($response);
         $body = json_decode(wp_remote_retrieve_body($response), true);
         if ($status < 200 || $status >= 300) {
+            /* پاسخ اعتبارسنجی (422) با هندسهٔ کامل عبور می‌کند تا نوار «پرشدگی زنده» و پنل
+               «بیش از ظرفیت» سایت همان دادهٔ اتوماسیون را داشته باشد؛ بقیهٔ خطاها مثل قبل WP_Error. */
+            if ($status === 422 && is_array($body) && array_key_exists('engineering', $body)) {
+                return new WP_REST_Response($body, 422);
+            }
             $code = sanitize_text_field($body['code'] ?? '');
             $message = sanitize_text_field($body['error'] ?? 'خطا در سرویس محاسبه آریامن');
             if ($code !== '') $message .= ' [' . $code . ']';

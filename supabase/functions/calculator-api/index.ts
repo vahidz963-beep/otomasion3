@@ -92,6 +92,7 @@ function sanitizePayload(raw: Record<string, unknown>) {
     customer_email: cleanText(raw.customer_email, 160),
     project_title: cleanText(raw.project_title, 200),
     has_gap: Boolean(raw.has_gap),
+    gap_value_um: number(raw.gap_value_um) > 0 ? number(raw.gap_value_um) : null,
     site_order_id: cleanText(raw.site_order_id, 120),
     test_data: sanitizeTestData(raw.test_data ?? raw.testData),
     windings,
@@ -231,6 +232,7 @@ async function calculateAndMaybeSave(raw: Record<string, unknown>, actorId: stri
     orderType: payload.order_type,
     quantity: payload.quantity,
     hasGap: payload.has_gap,
+    gapValueUm: payload.gap_value_um || null,
   });
   if (!result.valid || !shouldSave) return { saved: null, payload, context, result };
   const inputSnapshot = {
@@ -254,6 +256,7 @@ async function calculateAndMaybeSave(raw: Record<string, unknown>, actorId: stri
     order_type: payload.order_type,
     quantity: payload.quantity,
     has_gap: payload.has_gap,
+    gap_value_um: payload.gap_value_um || null,
     test_data: payload.test_data,
     mylar_tape: tapeItemId && context.tape_item ? {
       warehouse_item_id: context.tape_item.warehouse_item_id,

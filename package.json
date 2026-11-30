@@ -1,6 +1,6 @@
 {
   "name": "otomasion2",
-  "version": "141.3.12",
+  "version": "141.3.17",
   "private": true,
   "type": "module",
   "scripts": {
@@ -18,7 +18,8 @@
     "test:backup": "node tests/backup-center.test.mjs",
     "test:server-syntax": "node --check netlify/backupService.js && node --check netlify/functions/system-backups.js && node --check netlify/functions/scheduled-backup-cleanup.js",
     "test:professional-operations": "node tests/professional-operations.integration.test.mjs",
-    "check": "npm run test:calculator && npm run test:inventory-valuation && npm run test:shipments && npm run test:jalali-input && npm run test:ui-workflows && npm run test:finance-print && npm run test:currency-output && npm run test:cashflow-edit && npm run test:backup && npm run test:server-syntax && npm run test:professional-operations && npm run build"
+    "check": "npm run test:calculator && npm run test:diagram-parity && npm run test:inventory-valuation && npm run test:shipments && npm run test:jalali-input && npm run test:ui-workflows && npm run test:finance-print && npm run test:currency-output && npm run test:cashflow-edit && npm run test:backup && npm run test:server-syntax && npm run test:professional-operations && npm run build",
+    "test:diagram-parity": "node tests/diagram-engine-parity.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",

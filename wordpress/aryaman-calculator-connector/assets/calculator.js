@@ -17,7 +17,7 @@
   async function request(url, options = {}) {
     const response = await fetch(url, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.message || body.error || 'ارتباط با مرکز محاسبه ناموفق بود.');
+    if (!response.ok) { const err = new Error(body.message || body.error || 'ارتباط با مرکز محاسبه ناموفق بود.'); err.status = response.status; err.body = body; throw err; }
     return body;
   }
 
@@ -64,6 +64,7 @@
       orderType: payload.order_type,
       quantity: payload.quantity,
       hasGap: payload.has_gap,
+      gapValueUm: payload.gap_value_um || null,
       core: components.core || {},
       bobbin,
       engineering,
@@ -94,7 +95,7 @@
     const wires = catalog.wires || [];
     root.innerHTML = `<div class="ary-head"><span>مرکز محاسبه آریامن</span><h2>محاسبه ترانس سفارشی</h2></div><div class="ary-body">
 <section class="ary-fieldset"><div class="ary-legend"><i>۱</i><div><h3>اطلاعات مشتری و سفارش</h3><small>نوع سفارش، تعداد و مشخصات تماس</small></div></div><div class="ary-grid"><label>نوع سفارش<select data-order-type><option value="sample">سفارش نمونه ترانس · ۱–۹۹ عدد</option><option value="production">سفارش تعداد · +۱۰۰ عدد</option></select></label><label>تعداد سفارش<input data-quantity type="number" min="1" max="99" value="1"></label></div><div class="ary-grid" style="margin-top:10px"><label>عنوان پروژه<input data-project></label><label>نام مشتری<input data-customer-name autocomplete="name"></label><label>شماره تماس<input data-customer-phone inputmode="tel" autocomplete="tel"></label></div></section>
-<section class="ary-fieldset"><div class="ary-legend"><i>۲</i><div><h3>انتخاب هسته و بوبین</h3><small>مدل فریت، بوبین متناظر و وضعیت گپ</small></div></div><div class="ary-grid"><label>مدل هسته<select data-core><option value="">انتخاب هسته</option>${cores.map((core) => `<option value="${esc(core.id)}" ${core.calculable ? '' : 'disabled'}>${esc(core.model_code)}${core.calculable ? '' : ' · نیازمند تکمیل'}</option>`).join('')}</select><small data-core-stock class="ary-stock-hint">پس از انتخاب، وضعیت موجودی نمایش داده می‌شود.</small></label><label>مدل بوبین<select data-bobbin disabled><option value="">ابتدا هسته را انتخاب کنید</option></select><small data-bobbin-stock class="ary-stock-hint">پس از انتخاب، وضعیت موجودی نمایش داده می‌شود.</small></label><label class="ary-check ary-span-2"><input data-gap type="checkbox"><span>هسته دارای گپ است</span></label></div></section>
+<section class="ary-fieldset"><div class="ary-legend"><i>۲</i><div><h3>انتخاب هسته و بوبین</h3><small>مدل فریت، بوبین متناظر و وضعیت گپ</small></div></div><div class="ary-grid"><label>مدل هسته<select data-core><option value="">انتخاب هسته</option>${cores.map((core) => `<option value="${esc(core.id)}" ${core.calculable ? '' : 'disabled'}>${esc(core.model_code)}${core.calculable ? '' : ' · نیازمند تکمیل'}</option>`).join('')}</select><small data-core-stock class="ary-stock-hint">پس از انتخاب، وضعیت موجودی نمایش داده می‌شود.</small></label><label>مدل بوبین<select data-bobbin disabled><option value="">ابتدا هسته را انتخاب کنید</option></select><small data-bobbin-stock class="ary-stock-hint">پس از انتخاب، وضعیت موجودی نمایش داده می‌شود.</small></label><label class="ary-check ary-span-2"><input data-gap type="checkbox"><span>هسته دارای گپ است</span></label><label class="ary-check ary-gap-value" data-gap-value-wrap><input data-gap-value type="number" min="1" step="1" placeholder="مثلاً 300"><span>مقدار گپ (µm)</span></label></div></section>
 <section class="ary-fieldset"><div class="ary-legend"><i>۳</i><div><h3>اطلاعات سیم‌پیچ‌ها</h3><small>دور، سیم، رشته، چسب هر لایه و جهت هر سیم‌پیچ</small></div></div><div data-windings-shell></div><div class="ary-winding-footer"><button type="button" data-add-winding>+ افزودن سیم‌پیچ</button></div><div class="ary-live-fill" data-live-fill><div><span>درصد پرشدگی پنجره</span><b>—</b></div><div class="ary-live-fill__track"><i></i></div><small>پس از انتخاب هسته، بوبین و سیم به‌صورت خودکار نمایش داده می‌شود.</small></div></section>
 <details class="ary-optional"><summary><div class="ary-legend"><i>۴</i><div><h3>اطلاعات اختیاری</h3><small>اندوکتانس‌ها و توضیحات — در صورت نیاز باز کنید؛ خالی بماند لحاظ نمی‌شود.</small></div></div></summary><div class="ary-grid" style="margin-top:10px"><label>اندوکتانس اولیه (mH)<input data-ind-primary inputmode="decimal" placeholder="مثلاً 12.5"></label><label>اندوکتانس ثانویه (mH)<input data-ind-secondary inputmode="decimal" placeholder="مثلاً 3.2"></label><label>اندوکتانس نشتی (µH)<input data-ind-leakage inputmode="decimal" placeholder="مثلاً 45"></label></div><label style="margin-top:10px">شرح و توضیحات تکمیلی<textarea data-notes rows="3" placeholder="هر نکتهٔ اضافه دربارهٔ طراحی، ساخت یا تست"></textarea></label></details>
 <div data-message></div><button type="button" class="ary-submit" data-submit>محاسبه و نمایش نتیجه</button><div data-result></div></div>`;
@@ -125,6 +126,7 @@
         customer_phone: root.querySelector('[data-customer-phone]').value,
         project_title: root.querySelector('[data-project]').value,
         has_gap: root.querySelector('[data-gap]').checked,
+        gap_value_um: root.querySelector('[data-gap]').checked ? (Number(root.querySelector('[data-gap-value]').value) || null) : null,
         test_data: {
           ind_primary: (root.querySelector('[data-ind-primary]')?.value || '').trim(),
           ind_secondary: (root.querySelector('[data-ind-secondary]')?.value || '').trim(),
@@ -168,7 +170,7 @@
         liveHost.querySelector('b').textContent = `${numberFa(percent, 1)}٪${over ? ' — بیش از ظرفیت' : ''}`;
         liveHost.querySelector('i').style.width = over ? '100%' : `${Math.min(100, Math.max(0, percent))}%`;
         liveHost.querySelector('small').textContent = over
-          ? `ظرفیت بوبین پر شده — پنجره ${numberFa(percent, 1)}٪ پر شده است (${numberFa(percent - 100, 1)}٪ بیش از ظرفیت مجاز) و قابل سفارش نیست.`
+          ? `پرشدگی بیش از حد مجاز است — پنجره ${numberFa(percent, 1)}٪ پر شده (${numberFa(percent - 100, 1)}٪ بیش از ظرفیت مجاز)؛ قابل سیم‌پیچی و سفارش نیست.`
           : percent >= 90 ? `پنجره ${numberFa(percent, 1)}٪ پر است — نیازمند بازبینی کارگاهی.` : 'پرشدگی مجاز؛ با تغییر مشخصات به‌صورت خودکار به‌روزرسانی می‌شود.';
       } catch (error) {
         if (sequence !== liveSequence) return;
@@ -218,17 +220,20 @@
         });
       });
     });
+    const gapCheck = root.querySelector('[data-gap]');
+    const gapWrap = root.querySelector('[data-gap-value-wrap]');
+    gapCheck.addEventListener('change', () => { gapWrap.classList.toggle('ary-show', gapCheck.checked); });
     orderType.addEventListener('change', () => {
       if (orderType.value === 'production') { quantity.min = '100'; quantity.removeAttribute('max'); if (Number(quantity.value) < 100) quantity.value = '100'; }
       else { quantity.min = '1'; quantity.max = '99'; if (Number(quantity.value) > 99) quantity.value = '1'; }
     });
     root.addEventListener('input', (event) => {
       if (!event.target.closest('[data-result]')) invalidateResult();
-      if (event.target.matches('[data-quantity],[data-gap],[data-key]')) scheduleLiveFill();
+      if (event.target.matches('[data-quantity],[data-gap],[data-gap-value],[data-key]')) scheduleLiveFill();
     });
     root.addEventListener('change', (event) => {
       if (!event.target.closest('[data-result]')) invalidateResult();
-      if (event.target.matches('[data-core],[data-bobbin],[data-order-type],[data-quantity],[data-gap],[data-key]')) scheduleLiveFill();
+      if (event.target.matches('[data-core],[data-bobbin],[data-order-type],[data-quantity],[data-gap],[data-gap-value],[data-key]')) scheduleLiveFill();
     });
     root.querySelector('[data-add-winding]').addEventListener('click', addWinding);
     windingsHost.addEventListener('click', (event) => {
@@ -237,6 +242,14 @@
       windingsHost.querySelectorAll('[data-winding]').forEach((row, index) => { row.querySelector('.ary-row-no').textContent = numberFa(index + 1); });
       invalidateResult(); scheduleLiveFill();
     });
+
+    function renderOverCapacity(eng, payload) {
+      const percent = Number(eng.occupancy_percent || 0);
+      const over = Math.max(0, percent - 100);
+      const bobbin = bobbins.find((item) => item.id === payload.bobbin_id) || {};
+      const technicalRows = (eng.rows || []).map((row) => `<tr><td>${numberFa(row.line_no)}</td><td><b>${esc(row.name)}</b></td><td>${numberFa(row.start_pin)} ← ${numberFa(row.end_pin)}</td><td>${numberFa(row.turns)}</td><td>${numberFa(row.wire_diameter_mm, 3)} mm</td><td>${numberFa(row.strands)}</td><td>${numberFa(row.calculated_layers)}</td><td>${row.direction === 'ccw' ? 'پادساعتگرد' : 'ساعتگرد'}</td></tr>`).join('');
+      resultHost.innerHTML = `<div class="ary-over-panel"><div class="ary-over-head"><h3>پرشدگی پنجره بیش از ظرفیت مجاز</h3><div class="ary-live-fill danger"><div><span>پرشدگی پنجره</span><b>${numberFa(percent, 1)}٪ — بیش از ظرفیت</b></div><div class="ary-live-fill__track"><i style="width:100%"></i></div><small>۱۰۰٪ ظرفیت بوبین پر شده و ${numberFa(over, 1)}٪ اضافه‌تر است؛ این ترکیب قابل سیم‌پیچی و سفارش نیست.</small></div></div><p class="ary-over-note">پنجره بوبین انتخابی گنجایش این سیم‌پیچی را ندارد. برای ادامه یکی از این موارد را اصلاح کنید: <b>تعداد دور</b> را کم کنید، <b>قطر سیم یا تعداد رشته</b> را کاهش دهید، یا <b>هسته و بوبین بزرگ‌تر</b> انتخاب کنید.</p><div class="ary-table-wrap"><table class="ary-technical-table"><thead><tr><th>ردیف</th><th>نام</th><th>پین</th><th>دور</th><th>سیم</th><th>رشته</th><th>لایه</th><th>جهت</th></tr></thead><tbody>${technicalRows}</tbody></table></div><div class="ary-diagram-grid"><figure class="ary-diagram-card"><figcaption>نقشه ۱ — پرشدگی سیم‌پیچ‌ها</figcaption><div class="ary-diagram-svg">${window.AryDiagramFill(bobbin, eng, { lang: 'fa' })}</div></figure><figure class="ary-diagram-card"><figcaption>نقشه ۲ — نمای بالای پایه و سیم‌پیچی</figcaption><div class="ary-diagram-svg">${window.AryDiagramPin(bobbin, eng, { lang: 'fa', pinLabelGap: 20 })}</div></figure></div></div>`;
+    }
 
     root.querySelector('[data-submit]').addEventListener('click', async () => {
       message.innerHTML = '';
@@ -252,7 +265,7 @@
         const technicalRows = (engineering.rows || []).map((row) => `<tr><td>${numberFa(row.line_no)}</td><td><b>${esc(row.name)}</b></td><td>${numberFa(row.start_pin)} ← ${numberFa(row.end_pin)}</td><td>${numberFa(row.turns)}</td><td>${numberFa(row.wire_diameter_mm, 3)} mm${row.awg ? ` (AWG ${esc(row.awg)})` : ''}</td><td>${numberFa(row.strands)}</td><td>${numberFa(row.calculated_layers)}</td><td>${row.direction === 'ccw' ? 'پادساعتگرد' : 'ساعتگرد'}</td></tr>`).join('');
         const inventory = data.inventory || [];
         const stockState = (role) => { const rows = inventory.filter((row) => row.component_role === role); return rows.length > 0 && rows.every((row) => row.status === 'available'); };
-        resultHost.innerHTML = `<div class="ary-result-groups"><section class="ary-result-category"><div class="ary-category-title"><i>۱</i><div><h3>خلاصه امکان ساخت، موجودی و قیمت نهایی</h3><small>نتیجه سریع و قابل ارائه پیش از تأیید</small></div></div><div class="ary-summary-grid"><div><small>پرشدگی پنجره</small><b>${numberFa(engineering.occupancy_percent, 1)}٪</b></div><div><small>وضعیت ساخت</small><b class="ok">مجاز</b></div><div><small>موجودی هسته</small><b class="${stockState('core') ? 'ok' : 'bad'}">${stockState('core') ? 'موجود' : 'ناموجود'}</b></div><div><small>موجودی بوبین</small><b class="${stockState('bobbin') ? 'ok' : 'bad'}">${stockState('bobbin') ? 'موجود' : 'ناموجود'}</b></div><div><small>قیمت هر عدد</small><b>${toman(data.result.unit_sale_rial)}</b></div><div><small>تعداد</small><b>${numberFa(payload.quantity)} عدد</b></div><div><small>ستاپ</small><b>${toman(data.result.setup_fee_rial)}</b></div><div class="total"><small>مبلغ نهایی</small><strong>${toman(data.result.total_sale_rial)}</strong></div></div></section><section class="ary-result-category"><div class="ary-category-title"><i>۲</i><div><h3>پرونده فنی و جدول سیم‌پیچی</h3><small>اطلاعات مهندسی پیش از تأیید نهایی</small></div></div><div class="ary-tech-metrics"><div><small>کنترل سطح</small><b>${numberFa(engineering.area_percent, 1)}٪</b></div><div><small>کنترل شعاعی</small><b>${numberFa(engineering.radial_percent, 1)}٪</b></div><div><small>طول سیم هر عدد</small><b>${numberFa(engineering.total_length_m, 2)} متر</b></div><div><small>وزن مس هر عدد</small><b>${numberFa(engineering.copper_weight_per_unit_g, 2)} گرم</b></div></div><div class="ary-table-wrap"><table class="ary-technical-table"><thead><tr><th>ردیف</th><th>نام</th><th>پین</th><th>دور</th><th>سیم</th><th>رشته</th><th>لایه</th><th>جهت</th></tr></thead><tbody>${technicalRows}</tbody></table></div><div class="ary-diagram-grid"><figure class="ary-diagram-card"><figcaption>نقشه ۱ — پرشدگی سیم‌پیچ‌ها</figcaption><div class="ary-diagram-svg">${window.AryDiagramFill(bobbin, engineering, { lang: 'fa' })}</div><div class="ary-diagram-legend">${(engineering.rows || []).map((row) => `<span><i style="background:${esc(row.color)}"></i>N${numberFa(row.line_no)} · ${esc(row.name)}</span>`).join('')}</div></figure><figure class="ary-diagram-card"><figcaption>نقشه ۲ — نمای بالای پایه و سیم‌پیچی</figcaption><div class="ary-diagram-svg">${window.AryDiagramPin(bobbin, engineering, { lang: 'fa' })}</div></figure></div></section><div class="ary-final-zone"><div class="ary-confirm-zone"><p>پس از تأیید، قیمت و موجودی دوباره در سرور بررسی و درخواست در سامانه آریامن ثبت می‌شود.</p><div class="ary-confirm-totals"><div><small>تعداد سفارش</small><b>${numberFa(payload.quantity)} عدد</b></div><div><small>قیمت هر واحد</small><b>${toman(data.result.unit_sale_rial)}</b></div><div><small>قیمت کل</small><strong>${toman(data.result.total_sale_rial)}</strong></div></div><p class="ary-error" data-confirm-error hidden></p><button type="button" class="ary-confirm" data-confirm>تأیید نهایی و ثبت درخواست</button></div></div></div>`;
+        resultHost.innerHTML = `<div class="ary-result-groups"><section class="ary-result-category"><div class="ary-category-title"><i>۱</i><div><h3>خلاصه امکان ساخت، موجودی و قیمت نهایی</h3><small>نتیجه سریع و قابل ارائه پیش از تأیید</small></div></div><div class="ary-summary-grid"><div><small>پرشدگی پنجره</small><b>${numberFa(engineering.occupancy_percent, 1)}٪</b></div><div><small>وضعیت ساخت</small><b class="ok">مجاز</b></div><div><small>موجودی هسته</small><b class="${stockState('core') ? 'ok' : 'bad'}">${stockState('core') ? 'موجود' : 'ناموجود'}</b></div><div><small>موجودی بوبین</small><b class="${stockState('bobbin') ? 'ok' : 'bad'}">${stockState('bobbin') ? 'موجود' : 'ناموجود'}</b></div><div><small>قیمت هر عدد</small><b>${toman(data.result.unit_sale_rial)}</b></div><div><small>تعداد</small><b>${numberFa(payload.quantity)} عدد</b></div><div><small>ستاپ</small><b>${toman(data.result.setup_fee_rial)}</b></div><div class="total"><small>مبلغ نهایی</small><strong>${toman(data.result.total_sale_rial)}</strong></div></div></section><section class="ary-result-category"><div class="ary-category-title"><i>۲</i><div><h3>پرونده فنی و جدول سیم‌پیچی</h3><small>اطلاعات مهندسی پیش از تأیید نهایی</small></div></div><div class="ary-tech-metrics"><div><small>کنترل سطح</small><b>${numberFa(engineering.area_percent, 1)}٪</b></div><div><small>کنترل شعاعی</small><b>${numberFa(engineering.radial_percent, 1)}٪</b></div>${payload.has_gap ? '<div><small>مقدار گپ</small><b>' + (payload.gap_value_um ? numberFa(payload.gap_value_um, 0) + ' µm' : 'ثبت نشده') + '</b></div>' : ''}<div><small>طول سیم هر عدد</small><b>${numberFa(engineering.total_length_m, 2)} متر</b></div><div><small>وزن مس هر عدد</small><b>${numberFa(engineering.copper_weight_per_unit_g, 2)} گرم</b></div></div><div class="ary-table-wrap"><table class="ary-technical-table"><thead><tr><th>ردیف</th><th>نام</th><th>پین</th><th>دور</th><th>سیم</th><th>رشته</th><th>لایه</th><th>جهت</th></tr></thead><tbody>${technicalRows}</tbody></table></div><div class="ary-diagram-grid"><figure class="ary-diagram-card"><figcaption>نقشه ۱ — پرشدگی سیم‌پیچ‌ها</figcaption><div class="ary-diagram-svg">${window.AryDiagramFill(bobbin, engineering, { lang: 'fa' })}</div><div class="ary-diagram-legend">${(engineering.rows || []).map((row) => `<span><i style="background:${esc(row.color)}"></i>N${numberFa(row.line_no)} · ${esc(row.name)}</span>`).join('')}</div></figure><figure class="ary-diagram-card"><figcaption>نقشه ۲ — نمای بالای پایه و سیم‌پیچی</figcaption><div class="ary-diagram-svg">${window.AryDiagramPin(bobbin, engineering, { lang: 'fa', pinLabelGap: 20 })}</div></figure></div></section><div class="ary-final-zone"><div class="ary-confirm-zone"><p>پس از تأیید، قیمت و موجودی دوباره در سرور بررسی و درخواست در سامانه آریامن ثبت می‌شود.</p><div class="ary-confirm-totals"><div><small>تعداد سفارش</small><b>${numberFa(payload.quantity)} عدد</b></div><div><small>قیمت هر واحد</small><b>${toman(data.result.unit_sale_rial)}</b></div><div><small>قیمت کل</small><strong>${toman(data.result.total_sale_rial)}</strong></div></div><p class="ary-error" data-confirm-error hidden></p><button type="button" class="ary-confirm" data-confirm>تأیید نهایی و ثبت درخواست</button></div></div></div>`;
         resultHost.querySelector('[data-confirm]').addEventListener('click', async (event) => {
           const confirmButton = event.currentTarget;
           const confirmError = resultHost.querySelector('[data-confirm-error]');
@@ -278,7 +291,15 @@
             });
           } catch (error) { showConfirmError(error.message); confirmButton.disabled = false; confirmButton.textContent = 'تأیید نهایی و ثبت درخواست'; }
         });
-      } catch (error) { message.innerHTML = `<p class="ary-error">${esc(error.message)}</p>`; resultHost.innerHTML = ''; pendingPayload = null; }
+      } catch (error) {
+        const overEng = error.body && error.body.engineering;
+        const overPercent = Number(overEng && overEng.occupancy_percent || 0);
+        if (error.status === 422 && overPercent > 100) {
+          pendingPayload = null;
+          message.innerHTML = '';
+          renderOverCapacity(overEng, payload);
+        } else { message.innerHTML = `<p class="ary-error">${esc(error.message)}</p>`; resultHost.innerHTML = ''; pendingPayload = null; }
+      }
       finally { button.disabled = false; button.textContent = 'محاسبه و نمایش نتیجه'; }
     });
   }

@@ -334,3 +334,49 @@
 .calc-wh-row em { color: #5b6c86; font-style: normal; font-size: 11.5px; white-space: nowrap; }
 .calc-wh-empty { padding: 10px; font-size: 12px; color: #a5453f; text-align: center; }
 .calc-wh-hint { display: block; margin-top: 4px; color: #7c8ba3; font-size: 11px; }
+
+.calc-gap-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.calc-gap-input{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:800;color:#31485c;background:#f5f7f8;border:1px solid #dde4e9;border-radius:9px;padding:7px 10px}
+.calc-gap-input input{width:110px;padding:5px 8px;border:1px solid #cfd8df;border-radius:7px;font:inherit;text-align:center}
+
+/* ============================================================
+   THEME PARITY — نتیجهٔ محاسبه‌گر دقیقاً با تم سایت (WordPress)
+   توکن‌های واقعی از calculator.css افزونه: گرادیان سرمه‌ای
+   #0d1f35→#1e4768، طلایی #f2b705/#f8d348، کارت‌های نوار طلایی،
+   کاشی‌های #f7f9fb، سرستون جدول گرادیان سرمه‌ای.
+   ============================================================ */
+.calculator-module { background: #f2f5f6; }
+.calc-result-panel { background: #f2f5f6; border-radius: 18px; border: 1px solid #dbe2e6; box-shadow: 0 10px 35px rgba(16,36,61,.08); }
+.calc-result-head { background: linear-gradient(135deg,#0d1f35,#1e4768); color: #fff; border-radius: 15px; border-bottom: 3px solid #f2b705; padding: 15px 18px; margin-bottom: 4px; }
+.calc-result-head h2 { color: #fff; }
+.calc-result-head small { color: #c5d1da; }
+.calc-result-state.ok { background: rgba(35,129,87,.22); color: #bfe9d4; }
+.calc-result-state.bad { background: rgba(190,74,66,.24); color: #f4c9c5; }
+.calc-result-category { background: #fff; border-color: #dde4ea; border-radius: 16px; box-shadow: 0 8px 22px rgba(16,36,61,.06); }
+.calc-result-category.summary { border-top: 4px solid #16304d; }
+.calc-result-category.technical { border-top: 4px solid #f2b705; }
+.calc-result-category.confidential { border-top: 4px solid #a5453f; }
+.calc-category-title > span { width: 28px; height: 28px; border-radius: 9px; background: linear-gradient(135deg,#0d1f35,#1e4768); color: #f2b705; }
+.calc-category-title h3 { color: #122a44; font-size: 15px; }
+.calc-customer-summary > div, .calc-metrics div { border-color: #e1e6e9; border-radius: 11px; background: #f7f9fb; }
+.calc-customer-summary .total { background: linear-gradient(135deg,#0d1f35,#1e4768); border: 0; }
+.calc-component-summary article { border-color: #c9d3e0; border-radius: 14px; box-shadow: 0 6px 16px rgba(16,36,61,.08); }
+.calc-component-summary h4 { background: linear-gradient(180deg,#28517f,#16304d); }
+.calc-inventory-result th, .calc-technical-result th, .calc-pricing-table th { background: linear-gradient(180deg,#28517f,#16304d); border-left: 1px solid rgba(255,255,255,.14); padding: 11px 12px; font-weight: 800; font-size: 0.66rem; }
+.calc-inventory-result th:last-child, .calc-technical-result th:last-child, .calc-pricing-table th:last-child { border-left: 0; }
+.calc-inventory-result td, .calc-technical-result td, .calc-pricing-table td { background: #fff; border-top: 1px solid #e4eaf1; border-left: 1px solid #edf1f5; padding: 10px 12px; color: #1c334d; font-weight: 600; }
+.calc-inventory-result tbody tr:nth-child(even) td, .calc-technical-result tbody tr:nth-child(even) td, .calc-pricing-table tbody tr:nth-child(even) td { background: #f4f7fb; }
+.calc-inventory-result tbody tr:first-child td, .calc-technical-result tbody tr:first-child td { border-top: 0; }
+.calc-diagram-card { border-color: #c9d3e0; background: #fdfcf7; box-shadow: 0 6px 16px rgba(16,36,61,.08); }
+.calc-diagram-card header span { background: linear-gradient(135deg,#0d1f35,#1e4768); color: #f8d348; }
+.calc-diagram-card h3 { color: #122a44; }
+.calc-confidential-pricing { margin-top: 0; padding: 0; border: 0; background: transparent; border-radius: 0; }
+.calc-pricing-table { border: 1px solid #c9d3e0; border-radius: 13px; overflow: hidden; box-shadow: 0 5px 14px rgba(16,36,61,.07); }
+.calc-pricing-table tr.grand { background: linear-gradient(135deg,#0d1f35,#1e4768) !important; }
+.calc-confirm-box { border: 1px solid #c9d8cf; background: linear-gradient(180deg,#fff,#f6fbf8); border-radius: 16px; box-shadow: 0 8px 22px rgba(16,36,61,.06); }
+.calc-confirm-box .calc-primary { border-radius: 12px; background: linear-gradient(135deg,#17633f,#1d8557); border-bottom: 3px solid #0f3d27; }
+.calc-report-actions button { border: 1.5px solid #16304d; border-radius: 11px; color: #16304d; }
+.calc-report-actions button:hover { background: #f2f6f9; }
+.calc-board-result > div { border-color: #e1e6e9; border-radius: 11px; background: #f7f9fb; }
+.calc-board-result .total { background: linear-gradient(135deg,#0d1f35,#1e4768); border: 0; }
+@media(max-width:760px){ .calc-result-head { border-radius: 12px; } }

@@ -258,14 +258,23 @@ export function FinancePaymentForm({
       setDocumentId('');
       return;
     }
-    setPayment((current) => ({
-      ...current,
-      method,
-      cashbox_id: method === 'cash' ? (current.cashbox_id || cashboxes[0]?.id || '') : '',
-      bank_account_id: method === 'cash' ? '' : (current.bank_account_id || accounts[0]?.id || ''),
-      transfer_to_bank_account_id: method === 'bank_transfer' || method === 'account_transfer' ? current.transfer_to_bank_account_id : '',
-      loan_id: method === 'loan_payment' ? current.loan_id : '',
-    }));
+    setPayment((current) => {
+      const source = method === 'cash' ? '' : (current.bank_account_id || accounts[0]?.id || '');
+      /* انتقال بین حساب‌ها: مقصد به‌صورت خودکار روی نخستین حساب متفاوت می‌نشیند
+         تا ثبت انتقال بدون انتخاب دستی هم فعال شود (رفع «ثبت انتقال غیرفعال است») */
+      let destination = method === 'bank_transfer' || method === 'account_transfer' ? current.transfer_to_bank_account_id : '';
+      if (method === 'account_transfer' && (!destination || destination === source)) {
+        destination = (accounts.find((account) => account.id && account.id !== source) || {}).id || '';
+      }
+      return {
+        ...current,
+        method,
+        cashbox_id: method === 'cash' ? (current.cashbox_id || cashboxes[0]?.id || '') : '',
+        bank_account_id: source,
+        transfer_to_bank_account_id: destination,
+        loan_id: method === 'loan_payment' ? current.loan_id : '',
+      };
+    });
   }
 
   function changeDirection(direction) {
@@ -360,9 +369,21 @@ export function FinancePaymentForm({
   const canSubmit = isDirectExpense
     ? directIsValid
     : (totalAmount > 0 && targetRequired && transferIsValid && loanIsValid && categoryIsValid);
+  /* تشخیص دقیق چرایی غیرفعال‌بودن ثبت — به‌جای دکمهٔ بی‌توضیح، دلیل نمایش داده می‌شود */
+  const submitBlockers = [];
+  if (!isDirectExpense) {
+    if (!(totalAmount > 0)) submitBlockers.push('مبلغ را وارد کنید');
+    if (!targetRequired) submitBlockers.push(payment.method === 'cash' ? 'صندوق مبدأ را انتخاب کنید' : 'حساب مبدأ را انتخاب کنید');
+    if (payment.method === 'account_transfer' && !payment.transfer_to_bank_account_id) submitBlockers.push('حساب مقصد انتقال را انتخاب کنید');
+    else if (payment.method === 'account_transfer' && !transferIsValid) submitBlockers.push('حساب مقصد انتقال باید متفاوت از مبدأ باشد');
+    if (!loanIsValid) submitBlockers.push('وام موردنظر را انتخاب کنید');
+    if (!categoryIsValid) submitBlockers.push(payment.direction === 'receipt' ? 'دستهٔ درآمد را انتخاب کنید' : 'دستهٔ هزینه را انتخاب کنید');
+  }
 
   return (
     <form className="finance-form" onSubmit={submit}>
+      {!isDirectExpense && submitBlockers.length > 0 && <div className="finance-alert"><b>برای فعال شدن دکمهٔ ثبت:</b><span>{submitBlockers.join('؛ ')}</span></div>}
+      {!isDirectExpense && payment.method === 'account_transfer' && accounts.length === 0 && <div className="finance-alert direct-expense-info"><b>هیچ حساب بانکی/کارت فعالی یافت نشد</b><span>ابتدا از «صندوق و گردش حساب» با «افزودن حساب/کارت» حداقل دو حساب ثبت کنید تا انتقال بین حساب‌ها قابل ثبت شود.</span></div>}
       {directRevision && (
         <div className="finance-alert direct-expense-revision-note">
           این ویرایش، نسخه قبلی را حذف نمی‌کند؛ سند قبلی با دلیل ثبت‌شده باطل و یک نسخه جایگزین ایجاد می‌شود.
@@ -432,7 +453,7 @@ export function FinancePaymentForm({
         {!isDirectExpense && payment.method === 'cash'
           ? <Field label="صندوق"><select value={payment.cashbox_id} onChange={(e) => setPayment({ ...payment, cashbox_id: e.target.value })}><option value="">انتخاب صندوق</option>{cashboxes.map((cashbox) => <option key={cashbox.id} value={cashbox.id}>{cashbox.name}</option>)}</select></Field>
           : !isDirectExpense && <Field label="حساب بانک / کارت"><select value={payment.bank_account_id} onChange={(e) => setPayment({ ...payment, bank_account_id: e.target.value })}><option value="">انتخاب حساب/کارت</option>{accounts.map((account) => <option key={account.id} value={account.id}>{account.account_name} · {account.bank_name || ''}{account.card_number ? ` · ${account.card_number}` : ''}</option>)}</select></Field>}
-        {!isDirectExpense && transferMethod && <Field label={payment.method === 'account_transfer' ? 'حساب مقصد انتقال' : 'حساب مقصد انتقال (اختیاری)'}><select value={payment.transfer_to_bank_account_id} onChange={(e) => setPayment({ ...payment, transfer_to_bank_account_id: e.target.value })}>{payment.method === 'bank_transfer' && <option value="">انتقال داخلی نیست / بدون مقصد</option>}{accounts.filter((account) => account.id !== payment.bank_account_id).map((account) => <option key={account.id} value={account.id}>{account.account_name} · {account.bank_name || ''}</option>)}</select></Field>}
+        {!isDirectExpense && transferMethod && <Field label={payment.method === 'account_transfer' ? 'حساب مقصد انتقال' : 'حساب مقصد انتقال (اختیاری)'}><select value={payment.transfer_to_bank_account_id} onChange={(e) => setPayment({ ...payment, transfer_to_bank_account_id: e.target.value })}>{payment.method === 'bank_transfer' && <option value="">انتقال داخلی نیست / بدون مقصد</option>}{payment.method === 'account_transfer' && <option value="">— انتخاب حساب مقصد —</option>}{accounts.filter((account) => account.id !== payment.bank_account_id).map((account) => <option key={account.id} value={account.id}>{account.account_name} · {account.bank_name || ''}</option>)}</select></Field>}
 
         {!isDirectExpense && !multiMode && <Field label="مبلغ"><MoneyInput value={payment.amount} onChange={(value) => setPayment({ ...payment, amount: value })} /></Field>}
         {!isDirectExpense && !categoryMode && <Field label="تخصیص به فاکتور"><select value={documentId} onChange={(e) => { const value = e.target.value; setDocumentId(value); const doc = payableDocs.find((item) => item.id === value); if (doc && !multiMode) setPayment({ ...payment, party_id: doc.party_id, amount: doc.balance_amount }); }}><option value="">بدون تخصیص</option>{payableDocs.map((doc) => <option key={doc.id} value={doc.id}>{doc.doc_number} · {Number(doc.balance_amount).toLocaleString('fa-IR')} ریال</option>)}</select></Field>}

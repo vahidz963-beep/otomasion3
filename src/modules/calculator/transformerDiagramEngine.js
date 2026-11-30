@@ -4,7 +4,7 @@ const TransformerDiagram = (function () {
   var G = {
     pinSpacing: 58, minInterior: 170, coreTop: 100, coreLeft: 45, coreWidth: 350, coreRadius: 18,
     labelMargin: 90, pinInset: 34, coilOffset: 55, nestStep: 27.5, loopStep: 15, bulge: 13,
-    titleGap: 30, pinDotR: 4.5, pinLabelGap: 13, gridStep: 3, pad: 3
+    titleGap: 30, pinDotR: 4.5, pinLabelGap: 13, gridStep: 3, pad: 3 /* طرح تأییدشدهٔ v2: 13px */
   };
   var COLOR = { ink: '#16325c', paper: '#fbfaf6', accent: '#c1440e', muted: '#7f9cd6' };
   /* پالت سیم‌پیچ: آبی و مشکی — تم رسمی. همه سیم‌پیچ‌ها آبی؛ فقط سیم‌پیچ‌های
@@ -103,6 +103,9 @@ const TransformerDiagram = (function () {
 
   function buildScene(config) {
     var left = config.left, right = config.right, total = left + right;
+    /* فاصلهٔ شمارهٔ پایه قابل تنظیم per-render: نمای زندهٔ سایت ۲۰px (مقیاس نمایش کوچک‌تر است)؛
+       PDF و پیش‌فرض = ۱۳px طرح تأییدشده — هندسهٔ مشترک دست‌نخورده می‌ماند */
+    var labelGap = Number(config && config.pinLabelGap) > 0 ? Number(config.pinLabelGap) : G.pinLabelGap;
     var pinErrs = validatePins(left, right);
     if (pinErrs.length) return { width: 0, height: 0, ops: [], errors: pinErrs.map(function (m) { return { message: m }; }), windings: [], pins: {} };
 
@@ -151,8 +154,8 @@ const TransformerDiagram = (function () {
       var p = pins[n];
       ops.push(circleOp(p.x, p.y, G.pinDotR, { fill: COLOR.ink, stroke: COLOR.ink, width: 1.2 }));
       /* فاصلهٔ کامل نقطه↔عدد: عدد از لبهٔ نقطه حداقل labelGap فاصله دارد */
-      var nx = p.side === 'left' ? p.x - G.pinLabelGap : p.x + G.pinLabelGap;
-      ops.push(textOp(nx, p.y + 5, n, { size: 16, align: p.side === 'left' ? 'end' : 'start', halo: false }));
+      var nx = p.side === 'left' ? p.x - labelGap : p.x + labelGap;
+      ops.push(textOp(nx, p.y + 5, n, { size: 15, align: p.side === 'left' ? 'end' : 'start', halo: true }));
       obstacles.push(rect(p.x - 6, p.y - 6, p.x + 6, p.y + 6));
       obstacles.push(p.side === 'left' ? rect(p.x - 34, p.y - 10, p.x - 10, p.y + 7) : rect(p.x + 10, p.y - 10, p.x + 34, p.y + 7));
     }
@@ -203,8 +206,11 @@ const TransformerDiagram = (function () {
         /* N همیشه در ستون مشترک «وسط فاصلهٔ پایه تا بیرونی‌ترین کویل» — هیچ‌وقت روی خط کویل سیم‌پیچ دیگر نمی‌نشیند */
         var numX = (pS.x + baseX) / 2;
         /* تعداد دور: عمودی وسط ارتفاع کویل خودش — اندازه/فاصلهٔ نهایی در حلال پس‌پردازشی */
+        /* تعداد دور: عمودی وسط ارتفاع کویل خودش، ۱۲px از نوک قوس — اندازه/جای نهایی در پاس پس‌پردازشی
+           (فیکس باگ ابزار: turnsX/turnsFinalY/turnsSize در diagram2-improved.html هرگز مقدار اولیه نمی‌گرفتند) */
         nPlacements.push({ side: side, y: midC + 5, spanTop: yTop, spanBottom: yBottom, numX: numX, index: w.index,
-          coilX: coilX, dir: dir, pinX: pS.x, baseX: baseX, turnsY: midC, turnsText: w.turns > 0 ? w.turns + 'T' : null });
+          coilX: coilX, dir: dir, pinX: pS.x, baseX: baseX, turnsY: midC, turnsText: w.turns > 0 ? w.turns + 'T' : null,
+          turnsX: coilX + dir * (G.bulge + 12), turnsFinalY: midC, turnsSize: 13 });
         return;
       }
 
@@ -239,6 +245,7 @@ const TransformerDiagram = (function () {
       var nX2 = [xL + 40, midX + 50, xR - 55].find(function (cx) { return stripFree(cx, nY2, 12, 9, placed.left, 1); }) || xL + 40;
       ops.push(textOp(nX2, nY2, 'N' + w.index, { size: 14, weight: 700, color: COLOR.accent, align: 'middle', halo: true }));
       if (w.turns > 0) {
+        /* تعداد دور دوسمتی — عمودی بالای قوس‌های کویل (مطابق فایل تأییدشده) */
         var tTxt2 = w.turns + 'T';
         var tHH2 = tTxt2.length * 13 * 0.62 / 2 + 2;
         var tY2 = yMid - G.bulge - 4 - tHH2;
@@ -257,6 +264,13 @@ const TransformerDiagram = (function () {
       var fullList = placed[side];
       var items = nPlacements.filter(function (np) { return np.side === side; })
         .sort(function (a, b) { return (b.spanBottom - b.spanTop) - (a.spanBottom - a.spanTop); });
+
+      /* تعداد دور تودرتو: کویل با همسایهٔ داخلی → فونت ۹ وسط کریدور امن ۱۱.۵px بین نوک قوس خودش و پایهٔ کویل داخلی */
+      items.forEach(function (np) {
+        if (!np.turnsText) return;
+        var nested = fullList.some(function (en) { return en !== np && Math.abs((en.coilX - np.coilX) * np.dir - G.nestStep) < 0.5; });
+        if (nested) { np.turnsSize = 9; np.turnsX = np.coilX + np.dir * (G.bulge + (G.nestStep - G.bulge) / 2); }
+      });
 
       /* span یکسان (هم‌مرکز) → اولی لبهٔ پایه، دومی لبهٔ کویل، بقیه روی ستون میانی با فاصلهٔ عمودی ۲۰px — هیچ‌کدام حذف نمی‌شوند */
       var spanGroups = {};
@@ -389,6 +403,7 @@ const TransformerDiagram = (function () {
       items.forEach(function (np) {
         ops.push(textOp(np.numX, np.finalY, 'N' + np.index, { size: 14, weight: 700, color: COLOR.accent, align: 'middle', halo: true }));
         if (np.turnsText) {
+          /* تعداد دور — عمودی (۹۰°) وسط ارتفاع کویل خودش (مطابق فایل تأییدشده diagram2) */
           ops.push({ t: 'rotate', deg: -90, cx: np.turnsX, cy: np.turnsFinalY });
           ops.push(textOp(np.turnsX, np.turnsFinalY, np.turnsText, { size: np.turnsSize || 13, weight: 700, color: COLOR.ink, align: 'middle', halo: true }));
           ops.push({ t: 'rotate', deg: 0, cx: np.turnsX, cy: np.turnsFinalY });

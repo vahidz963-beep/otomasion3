@@ -137,7 +137,6 @@ function InternalPricingBreakdown({ pricing }) {
   const operations = pricing.operation_breakdown || [];
   const wireLines = pricing.wire_cost_lines || [];
   return <section className="calc-confidential-pricing">
-    <div className="calc-section-heading"><ShieldCheck/><span><b>ریز محرمانه محاسبات و قیمت‌گذاری</b><small>نمایش این بخش تحت کنترل تنظیمات مدیر است و برای مشتری ارسال نمی‌شود.</small></span></div>
     <div className="calc-table-scroll"><table className="calc-pricing-table"><thead><tr><th>عنوان</th><th>مبنای محاسبه</th><th>مبلغ</th></tr></thead><tbody>
       <tr><td>بهای هسته</td><td>۱ عدد برای هر ترانس</td><td>{formatToman(pricing.core_cost_rial)}</td></tr>
       <tr><td>بهای بوبین</td><td>۱ عدد برای هر ترانس</td><td>{formatToman(pricing.bobbin_cost_rial)}</td></tr>
@@ -164,6 +163,7 @@ function TransformerDesigner({ catalog, onQuoteSaved }) {
   const [quantity, setQuantity] = useState(1);
   const [customer, setCustomer] = useState({ customer_name: '', customer_phone: '', customer_email: '', project_title: '' });
   const [hasGap, setHasGap] = useState(false);
+  const [gapValue, setGapValue] = useState('');
   const [testData, setTestData] = useState({});
   const [windings, setWindings] = useState(DEFAULT_WINDINGS);
   const [result, setResult] = useState(null);
@@ -196,8 +196,9 @@ function TransformerDesigner({ catalog, onQuoteSaved }) {
     order_type: orderType,
     quantity: Number(quantity),
     has_gap: hasGap,
+    gap_value_um: hasGap && Number(gapValue) > 0 ? Number(gapValue) : null,
     windings: windings.map(({ id, ...row }) => row),
-  }), [coreId, bobbinId, orderType, quantity, hasGap, windings]);
+  }), [coreId, bobbinId, orderType, quantity, hasGap, gapValue, windings]);
   const calculationPayload = useMemo(() => ({ ...technicalPayload, testData, ...customer }), [technicalPayload, customer, testData]);
   const previewKey = useMemo(() => JSON.stringify(technicalPayload), [technicalPayload]);
   const calculationKey = useMemo(() => JSON.stringify(calculationPayload), [calculationPayload]);
@@ -330,6 +331,7 @@ function TransformerDesigner({ catalog, onQuoteSaved }) {
       orderType,
       quantity: Number(quantity),
       hasGap,
+      gapValueUm: hasGap && Number(gapValue) > 0 ? Number(gapValue) : null,
       core: selectedCore || result.components?.core || {},
       bobbin: selectedBobbin || result.components?.bobbin || {},
       engineering: result.engineering,
@@ -368,7 +370,10 @@ function TransformerDesigner({ catalog, onQuoteSaved }) {
         <Field label="نام مشتری"><input value={customer.customer_name} maxLength={160} onChange={(event) => updateCustomer('customer_name', event.target.value)}/></Field>
         <Field label="شماره تماس"><input value={customer.customer_phone} maxLength={40} onChange={(event) => updateCustomer('customer_phone', event.target.value)}/></Field>
       </div>
-      <label className="calc-check"><input type="checkbox" checked={hasGap} onChange={(event) => { setHasGap(event.target.checked); setResult(null); }}/><span>هسته دارای گپ است</span></label>
+      <div className="calc-gap-row">
+        <label className="calc-check"><input type="checkbox" checked={hasGap} onChange={(event) => { setHasGap(event.target.checked); setResult(null); }}/><span>هسته دارای گپ است</span></label>
+        {hasGap && <label className="calc-gap-input">مقدار گپ (µm)<input type="number" min="1" step="1" placeholder="مثلاً 300" value={gapValue} onChange={(event) => { setGapValue(event.target.value); setResult(null); }}/></label>}
+      </div>
       <details className="calc-test-data" open>
         <summary>داده‌های اختیاری آزمون (اندوکتانس و تست الکتریکی) — در صورت پرشدن در دیتاشیت چاپ می‌شود</summary>
         <div className="calc-test-grid">
@@ -405,7 +410,7 @@ function TransformerDesigner({ catalog, onQuoteSaved }) {
       </div>
       <div className="calc-winding-footer"><button type="button" className="calc-secondary" onClick={addWinding} disabled={windings.length >= 12}><Plus/>افزودن سیم‌پیچ</button></div>
       <div className={`calc-live-fill ${liveFill.status}`}>
-        <div className="calc-live-fill-head"><span><Layers3/>پرشدگی زنده پنجره</span><b>{liveFill.loading ? 'در حال به‌روزرسانی…' : liveFill.percent === null ? '—' : `${formatNumber(liveFill.percent)}٪`}</b></div>
+        <div className="calc-live-fill-head"><span><Layers3/>پرشدگی زنده پنجره</span><b>{liveFill.loading ? 'در حال به‌روزرسانی…' : liveFill.percent === null ? '—' : `${formatNumber(liveFill.percent)}٪${liveFill.percent > 100 ? ' — بیش از ظرفیت' : ''}`}</b></div>
         <div className="calc-live-fill-track" role="progressbar" aria-label="درصد پرشدگی پنجره" aria-valuemin="1" aria-valuemax="100" aria-valuenow={liveFill.percent === null ? 1 : Math.min(100, Math.max(1, liveFill.percent))}><span style={{ width: `${liveFill.percent === null ? 0 : Math.min(100, Math.max(1, liveFill.percent))}%` }}/></div>
         <div className="calc-live-fill-scale"><span>۱٪</span><span>۲۵٪</span><span>۵۰٪</span><span>۷۵٪</span><span>۱۰۰٪</span></div>
         <small>{liveFill.error || (selectionReady ? 'با هر تغییر در دور، سیم، رشته یا لایه به‌صورت خودکار محاسبه می‌شود.' : 'برای نمایش نوار، هسته، بوبین و سیم‌ها را کامل انتخاب کنید.')}</small>
@@ -466,7 +471,7 @@ function TransformerDesigner({ catalog, onQuoteSaved }) {
         {result.quote && <div className="calc-confirmed-box"><CheckCircle2/><span><b>سفارش ثبت شد</b><small>کد پیگیری: {result.quote.public_code}</small></span></div>}
       </div>}
 
-      {result.pricing_breakdown_visible && result.pricing && <InternalPricingBreakdown pricing={result.pricing}/>} 
+      {result.pricing_breakdown_visible && result.pricing && <section className="calc-result-category confidential"><div className="calc-category-title"><span>۳</span><div><h3>ریز محرمانه هزینه‌ها و قیمت‌گذاری</h3><small>فقط با تیک تنظیمات مدیر نمایش داده می‌شود؛ هرگز برای مشتری یا سایت ارسال نمی‌شود</small></div></div><InternalPricingBreakdown pricing={result.pricing}/></section>} 
       {result.valid && <div className="calc-report-actions"><button type="button" onClick={() => printReport('customer')}><FileText/>خروجی PDF مشتری</button><button type="button" onClick={() => printReport('internal')}><Printer/>PDF داخلی کارکنان{result.pricing ? ' + ریز محرمانه' : ''}</button></div>}
     </section>}
 
@@ -541,6 +546,7 @@ function SavedQuoteReportModal({ quote, onClose, canConvert = false, onConverted
       orderType: quote.order_type,
       quantity: quote.quantity,
       hasGap: Boolean(input.has_gap),
+      gapValueUm: Number(input.gap_value_um) || null,
       core: input.core || { model_code: input.core_model },
       bobbin: input.bobbin || bobbin || {},
       engineering,

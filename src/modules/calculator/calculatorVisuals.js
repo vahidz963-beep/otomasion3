@@ -102,6 +102,7 @@ export function buildPinDiagramSvg(bobbin, engineering, options = {}) {
     right: Number(bobbin.pins_right),
     view: 'top',
     allowCrossSide: true,
+    pinLabelGap: Number(options.pinLabelGap) || 0,
     title: options.lang === 'en' ? 'Top View — Pins & Windings' : 'نمای بالا',
     windings: rows.map((row, index) => ({
       name: options.lang === 'en' ? `N${index + 1}` : row.name,

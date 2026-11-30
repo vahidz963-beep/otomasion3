@@ -1483,13 +1483,49 @@ export async function fetchFinancePaymentJournal(paymentId) {
   assertNoError(entryRes, 'خطا در دریافت سند حسابداری پرداخت');
   const entry = entryRes.data;
   if (!entry) return { entry: null, lines: [] };
-  const linesRes = await supabase
+  const lines = await fetchJournalLinesWithFallback(entry.id);
+  return { entry, lines };
+}
+
+// جریانات خط سند: بعد از Migration 154 با line_no مرتب می‌شود؛ اگر ستون هنوز
+// اضافه نشده باشد (42703)، بدون خطا با ترتیب درج جبران می‌کنیم تا واچر همیشه باز شود.
+async function fetchJournalLinesWithFallback(entryId) {
+  const withNo = await supabase
     .from('finance_journal_lines')
     .select('id, line_no, debit_amount, credit_amount, description, party_id, account_id, finance_accounts(id, code, name_fa, name_en, account_type)')
-    .eq('entry_id', entry.id)
+    .eq('entry_id', entryId)
     .order('line_no', { ascending: true });
-  assertNoError(linesRes, 'خطا در دریافت جریانات سند حسابداری');
-  return { entry, lines: linesRes.data || [] };
+  if (!withNo.error) return withNo.data || [];
+  const missingColumn = withNo.error.code === '42703' || /line_no/.test(withNo.error.message || '');
+  if (!missingColumn) { assertNoError(withNo, 'خطا در دریافت جریانات سند حسابداری'); }
+  const fallback = await supabase
+    .from('finance_journal_lines')
+    .select('id, debit_amount, credit_amount, description, party_id, account_id, finance_accounts(id, code, name_fa, name_en, account_type)')
+    .eq('entry_id', entryId)
+    .order('created_at', { ascending: true });
+  assertNoError(fallback, 'خطا در دریافت جریانات سند حسابداری');
+  return (fallback.data || []).map((row, index) => ({ ...row, line_no: index + 1 }));
+}
+
+
+// خلاصه سفارش مرتبط در باندل اسناد: بعد از Migration 154 (بخش ۳) ستون‌های تماس
+// برگشته‌اند؛ اگر ویو هنوز قدیمی باشد (42703)، بدون خطا با ستون‌های حداقلی جبران می‌شود.
+export async function fetchOrderTrackingSummary(orderId) {
+  const full = await supabase
+    .from('v_order_tracking')
+    .select('id, order_code, customer_name, contact_phone, customer_city, title_fa')
+    .eq('id', orderId)
+    .maybeSingle();
+  if (!full.error) return full.data;
+  const missing = full.error.code === '42703' && /contact_phone|customer_city/.test(full.error.message || '');
+  if (!missing) { assertNoError(full, 'خطا در دریافت سفارش مرتبط سند'); }
+  const lite = await supabase
+    .from('v_order_tracking')
+    .select('id, order_code, customer_name, title_fa')
+    .eq('id', orderId)
+    .maybeSingle();
+  assertNoError(lite, 'خطا در دریافت سفارش مرتبط سند');
+  return lite.data;
 }
 
 export async function fetchFinanceEntryHead(entryId) {
@@ -1503,13 +1539,7 @@ export async function fetchFinanceEntryHead(entryId) {
 }
 
 export async function fetchFinanceEntryLines(entryId) {
-  const linesRes = await supabase
-    .from('finance_journal_lines')
-    .select('id, line_no, debit_amount, credit_amount, description, party_id, account_id, finance_accounts(id, code, name_fa, name_en, account_type)')
-    .eq('entry_id', entryId)
-    .order('line_no', { ascending: true });
-  assertNoError(linesRes, 'خطا در دریافت جریانات سند حسابداری');
-  return linesRes.data || [];
+  return fetchJournalLinesWithFallback(entryId);
 }
 
 export async function createFinanceOrderCost(payload) {

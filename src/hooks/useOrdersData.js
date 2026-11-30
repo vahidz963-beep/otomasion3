@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
+import { fetchOrderTrackingSummary } from '../lib/financeApi';
 
 const initialState = {
   loading: true,
@@ -481,7 +482,7 @@ export function useOrderSalesDocumentBundle(documentId) {
         ? supabase.from('finance_parties').select('id, display_name, party_type, customer_code, phone, email, address, national_id, economic_code, registration_number, postal_code').eq('id', documentRes.data.party_id).maybeSingle()
         : Promise.resolve({ data: null, error: null }),
       documentRes.data.related_order_id
-        ? supabase.from('v_order_tracking').select('id, order_code, customer_name, contact_phone, customer_city, title_fa').eq('id', documentRes.data.related_order_id).maybeSingle()
+        ? fetchOrderTrackingSummary(documentRes.data.related_order_id).then((d) => ({ data: d, error: null })).catch((e) => ({ data: null, error: e }))
         : Promise.resolve({ data: null, error: null }),
     ]);
     setState({

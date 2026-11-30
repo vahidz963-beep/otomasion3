@@ -229,7 +229,7 @@ export function calculateTransformerGeometry({ core, bobbin, wires = [], winding
   const areaPercent = usableAreaMm2 > 0 ? (totalCopperAreaMm2 + totalInsulationAreaMm2) / usableAreaMm2 * 100 : 0;
   const radialPercent = heightMm > 0 ? cumulativeBuildMm / heightMm * 100 : 0;
   const occupancyPercent = Math.max(areaPercent, radialPercent);
-  if (occupancyPercent > 100) pushError(errors, 'WINDOW_OVERFLOW', 'ظرفیت پنجره کافی نیست؛ بوبین بزرگ‌تر یا اصلاح سیم‌پیچ لازم است.');
+  if (occupancyPercent > 100) pushError(errors, 'WINDOW_OVERFLOW', `پرشدگی پنجره بوبین ${round(occupancyPercent, 1)}٪ است (بیش از ۱۰۰٪) و این ترکیب قابل سیم‌پیچی نیست؛ تعداد دور یا قطر سیم/رشته را کم کنید یا بوبین و هسته بزرگ‌تر انتخاب کنید.`);
   else if (occupancyPercent >= 90) warnings.push({ code: 'WINDOW_HIGH', message: 'اشغال پنجره بین ۹۰ تا ۱۰۰ درصد است و کنترل کارگاه لازم است.' });
 
   const wireUsage = [...usageByWire.entries()].map(([wireId, requiredG]) => {
@@ -396,6 +396,7 @@ export function calculateTransformerQuote(input = {}) {
     errors,
     warnings: geometry.warnings,
     engineering: geometry,
+    gap_value_um: input.hasGap ? (positive(input.gapValueUm) || null) : null,
     pricing: {
       currency: 'IRR',
       core_cost_rial: round(coreCostRial),

@@ -82,11 +82,13 @@ function optionalSections(testData) {
 }
 
 function orderSummary(engineering, publicResult, quantity) {
-  return `<div class="ds-wrap"><table class="ds-info"><thead><tr><th>Item</th><th>Value</th></tr></thead><tbody>
-    <tr><td class="k">Unit Price — One Transformer</td><td class="v">${irr(publicResult?.unit_sale_rial)}</td></tr>
-    <tr><td class="k">Total Order Price</td><td class="v">${irr(publicResult?.total_sale_rial)}</td></tr>
-    <tr><td class="k">Total Order Quantity</td><td class="v">${enInt.format(Math.max(0, Number(quantity) || 0))} pcs</td></tr>
-  </tbody></table></div>`;
+  /* بخش ۶ — جدول ۲×۲: ردیف اول تعداد/قیمت یک ترانس، ردیف دوم تعداد کل سفارش و قیمت کل سفارش (طلایی) */
+  return `<div class="ds-price-grid">
+    <div class="ds-price-cell"><span class="lbl">Quantity — One Transformer</span><b class="val">1 pcs</b></div>
+    <div class="ds-price-cell navy"><span class="lbl">Total Order Quantity</span><b class="val">${enInt.format(Math.max(0, Number(quantity) || 0))} pcs</b></div>
+    <div class="ds-price-cell"><span class="lbl">Unit Price — One Transformer</span><b class="val">${irr(publicResult?.unit_sale_rial)}</b></div>
+    <div class="ds-price-cell gold"><span class="lbl">Total Order Price</span><b class="val">${irr(publicResult?.total_sale_rial)}</b></div>
+  </div>`;
 }
 
 function datasheetPage(data) {
@@ -99,7 +101,7 @@ function datasheetPage(data) {
     ['Core Material', valueOrDash(data.core?.material)],
     ['Bobbin', bobbin.pins_left ? `${en(bobbin.pins_left, 0)}+${en(bobbin.pins_right, 0)} ${esc(bobbin.mount_orientation || '')}` : valueOrDash(data.bobbinLabel)],
     ['Ae', Number(data.core?.effective_area_mm2) > 0 ? `${en(data.core.effective_area_mm2)} mm²` : '—'],
-    ...(data.hasGap ? [['Air Gap', valueOrDash(data.core?.assembly_method === 'ماشینی' ? 'Yes (machine)' : 'Yes')]] : []),
+    ...(data.hasGap ? [['Air Gap', data.gapValueUm ? `Yes — ${en(data.gapValueUm, 0)} µm` : valueOrDash(data.core?.assembly_method === 'ماشینی' ? 'Yes (machine)' : 'Yes')]] : []),
   ];
   return `<section class="page ds-ltr">
     ${reportHeader('Switching Transformer Datasheet', '', docCode, data.logoUrl)}
@@ -119,7 +121,7 @@ function datasheetPage(data) {
     ${sectionTitle(4, 'Transformer Diagrams')}
     <div class="ds-diagrams">
       <article class="ds-diagram"><h3>Figure 1 — Window Fill</h3><div class="ds-fig">${data.fillSvg || '<p class="ds-none">Diagram unavailable.</p>'}</div><div class="ds-legend">${(data.engineering?.rows || []).map((row, index) => `<span><i style="background:${row.color}"></i>N${index + 1} ${esc(row.name)} · ${en(row.turns, 0)}T · ${en(row.calculated_layers, 0)}L</span>`).join('')}<span class="gold"><i></i>Insulation strip between windings/layers</span></div><p class="ds-cap">Each colored band is one winding (band height ∝ build). Gold strips are the mylar tape layers; the labeled BW/HW edges are the bobbin window size.</p></article>
-      <article class="ds-diagram"><h3>Figure 2 — Top View · Pinout &amp; Windings</h3><div class="ds-fig">${data.pinSvg || '<p class="ds-none">Diagram unavailable.</p>'}</div><p class="ds-cap">Coil sides on the bobbin with pin numbers per side; CW/CCW shows the winding direction of each winding.</p></article>
+      <article class="ds-diagram ds-diagram-pin"><h3>Figure 2 — Top View · Pinout &amp; Windings</h3><div class="ds-fig">${data.pinSvg || '<p class="ds-none">Diagram unavailable.</p>'}</div><p class="ds-cap">Coil sides on the bobbin with pin numbers per side; CW/CCW shows the winding direction of each winding.</p></article>
     </div>
     ${optionalSections(data.testData)}
     ${sectionTitle(6, 'Order Summary')}
@@ -208,6 +210,16 @@ table{border-collapse:collapse}
 .ds-info tr:nth-child(even) td{background:#f4f7fb}
 .ds-info td.k{width:44%;color:#44566b;font-weight:700}
 .ds-info td.v{font-weight:800}
+.ds-price-grid{max-width:150mm;margin:0 auto;display:grid;grid-template-columns:1fr 1fr;border:.35mm solid #c9d3e0;border-radius:3mm;overflow:hidden}
+.ds-price-cell{display:grid;gap:1.2mm;justify-items:center;text-align:center;background:#fff;color:#1d3a5f;padding:3.2mm 4.5mm}
+.ds-price-cell:nth-child(even){border-left:.3mm solid #c9d3e0}
+.ds-price-cell:nth-child(n+3){border-top:.3mm solid #c9d3e0}
+.ds-price-cell .lbl{font-size:8pt;font-weight:700;letter-spacing:.3pt}
+.ds-price-cell .val{font-size:13pt;font-weight:800}
+.ds-price-cell.navy{background:#1d3a5f;color:#fff}
+.ds-price-cell.gold{background:#f2c53d;color:#142b45}
+.ds-price-cell.gold .lbl{color:#3d3222}
+.ds-price-cell.gold .val{font-size:15pt}
 .ds-wind{width:100%;font-size:8.2pt;text-align:center}
 .ds-wind thead th{background:#1d3a5f;color:#fff;padding:1.8mm 1.5mm;font-weight:700;border-left:.3mm solid #2d4d76}
 .ds-wind thead th:last-child{border-left:none}
@@ -221,6 +233,8 @@ table{border-collapse:collapse}
 .ds-diagram h3{font-size:8.5pt;color:#1d3a5f;font-weight:800;text-align:center;margin-bottom:1.2mm}
 .ds-diagram .ds-fig{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
 .ds-diagram svg{width:100%;height:100%;max-height:100%}
+.ds-diagram-pin{height:auto;min-height:72mm}
+.ds-diagram-pin svg{width:100%;height:auto;display:block}
 .ds-legend{display:flex;flex-wrap:wrap;gap:1mm 2.5mm;margin-top:1mm;font-size:6.8pt;color:#2c3f55;font-weight:700;justify-content:center}
 .ds-legend span{display:inline-flex;align-items:center;gap:.8mm;white-space:nowrap}
 .ds-legend i{width:3.2mm;height:2.4mm;border-radius:.6mm;display:inline-block}
