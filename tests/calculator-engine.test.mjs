@@ -44,7 +44,7 @@ const settings = {
   price_rounding_rial: 10000,
 };
 
-assert.equal(CALCULATOR_ENGINE_VERSION, 'calculator-engine-1.2.0');
+assert.equal(CALCULATOR_ENGINE_VERSION, 'calculator-engine-1.3.0');
 {
   const wrapped = calculateTransformerGeometry({ core, bobbin, wires, windings: windings.map((row, index) => ({ ...row, insulation_wraps: index === 0 ? 1 : 0 })), settings, orderType: 'sample', quantity: 1 });
   assert.equal(wrapped.rows[0].insulation_wraps, 1, 'row override stored on the engineering row');
@@ -79,9 +79,9 @@ assert.equal(geometry.rows[1].build_mm, 0.65);
 assert.equal(geometry.total_build_mm, 2);
 assert.equal(geometry.total_length_m, 4.395434);
 assert.equal(geometry.copper_weight_per_unit_g, 3.730817);
-assert.equal(geometry.area_percent, 76.9037);
+assert.equal(geometry.area_percent, 30.7615);
 assert.equal(geometry.radial_percent, 38.4615);
-assert.equal(geometry.occupancy_percent, 76.9037);
+assert.equal(geometry.occupancy_percent, 38.4615, 'migration 158: real build vs full window — no 2.5x inflation');
 assert.equal(geometry.mylar_tape_length_per_unit_m, 0.599695, 'per-layer insulation wraps + finishing wraps are metered');
 assert.equal(geometry.finishing_tape_length_per_unit_m, 0.134642);
 assert.equal(geometry.mylar_tape_rolls_needed, 1, 'a 66m roll covers the whole order');
@@ -118,7 +118,7 @@ assert.doesNotMatch(pinSvg, /Winding Specification/);
 
 const mylarTape = { id: 'tape-12', model_code: 'چسب دوازده 12mm', warehouse_item_id: 'wh-tape-12', warehouse_code: 'TAPE-12', unit: 'متر', current_cost_rial: 25000, current_qty: 500, available_qty: 500 };
 
-const sample = calculateTransformerQuote({ core, bobbin, wires, windings, settings, orderType: 'sample', quantity: 1 });
+const sample = calculateTransformerQuote({ core, bobbin, wires, tape: mylarTape, windings, settings, orderType: 'sample', quantity: 1 });
 assert.equal(sample.valid, true);
 assert.equal(sample.pricing.unit_sale_rial, sample.pricing.regular_unit_sale_rial * 2);
 assert.equal(sample.pricing.setup_fee_rial, 5000000);
@@ -134,8 +134,10 @@ assert.ok(sample.inventorySnapshot.every((row) => row.label), 'inventory snapsho
 assert.ok(sample.requirements.filter((row) => row.component_role === 'wire').every((row) => row.unit === 'گرم'), 'all wire inventory requirements use grams');
 assert.ok(Math.abs(sample.requirements.filter((row) => row.component_role === 'wire').reduce((sum, row) => sum + row.quantity_per_unit, 0) - sample.engineering.copper_weight_per_unit_g) < 0.00001, 'wire requirement grams match engineering copper weight');
 assert.equal(sample.requirements.some((row) => /terminal|lug/i.test(row.component_role)), false, 'terminal/lug is not in BOM');
-assert.equal(sample.pricing.tape_cost_rial, 0, 'tape stays out of the BOM until a warehouse item is configured');
-assert.equal(sample.requirements.some((row) => row.component_role === 'tape'), false);
+const noTape = calculateTransformerQuote({ core, bobbin, wires, windings, settings, orderType: 'sample', quantity: 1 });
+assert.ok(noTape.errors.some((error) => error.code === 'TAPE_ITEM_MISSING'), 'migration 158: a missing tape item is a hard error, never a silent zero');
+assert.equal(noTape.valid, false);
+assert.equal(noTape.requirements.some((row) => row.component_role === 'tape'), false);
 
 const withMaterials = calculateTransformerQuote({ core, bobbin, wires, tape: mylarTape, windings, settings, orderType: 'sample', quantity: 1 });
 assert.equal(withMaterials.valid, true);
@@ -145,14 +147,25 @@ assert.equal(tapeRow.unit, 'متر');
 const totalTapePerUnit = withMaterials.engineering.mylar_tape_length_per_unit_m + withMaterials.engineering.core_tape_length_per_unit_m;
 assert.ok(Math.abs(tapeRow.quantity_per_unit - totalTapePerUnit) < 0.000001, 'tape row includes core wraps');
 assert.ok(Math.abs(withMaterials.pricing.tape_cost_rial - totalTapePerUnit * 25000) < 0.01, 'tape price = consumed meters x meter price');
-assert.ok(Math.abs(withMaterials.pricing.direct_cost_rial - (sample.pricing.direct_cost_rial + withMaterials.pricing.tape_cost_rial)) < 0.01, 'tape extends the per-unit direct cost');
-assert.ok(Math.abs(withMaterials.pricing.total_sale_rial - sample.pricing.total_sale_rial) > 0, 'tape affects the sale price');
+assert.ok(Math.abs(withMaterials.pricing.direct_cost_rial - (noTape.pricing.direct_cost_rial + withMaterials.pricing.tape_cost_rial)) < 0.01, 'tape extends the per-unit direct cost');
+assert.ok(Math.abs(withMaterials.pricing.total_sale_rial - noTape.pricing.total_sale_rial) > 0, 'tape affects the sale price');
 
 const wrongTapeUnit = calculateTransformerQuote({ core, bobbin, wires, tape: { ...mylarTape, unit: 'عدد' }, windings, settings, orderType: 'sample', quantity: 1 });
+
+const copperOverride = calculateTransformerQuote({ core, bobbin, wires, tape: mylarTape, windings, settings: { ...settings, copper_price_per_g_rial: 40000 }, orderType: 'sample', quantity: 1 });
+assert.ok(copperOverride.valid);
+assert.ok(copperOverride.pricing.wire_cost_lines.every((line) => line.unit_cost_rial_per_g === 40000 && line.unit_cost_source === 'formula_copper_price'), 'migration 158: formula copper gram price overrides every wire line');
+assert.ok(copperOverride.pricing.wire_cost_rial > sample.pricing.wire_cost_rial, 'override with a higher gram price raises wire cost');
+const tinMetered = calculateTransformerQuote({ core, bobbin, wires, tape: mylarTape, windings, settings: { ...settings, tin_grams_per_transformer: 8, tin_price_per_g_rial: 25000, solder_cost_rial: 999999 }, orderType: 'sample', quantity: 1 });
+const solderRow = tinMetered.pricing.operation_breakdown.find((row) => row.key === 'solder_cost_rial');
+assert.equal(solderRow.amount_rial, 200000, 'migration 158: tin = grams per transformer × gram price beats the flat fallback');
+assert.match(solderRow.label, /گرم/, 'metered solder row explains its basis');
+const tinFlat = calculateTransformerQuote({ core, bobbin, wires, tape: mylarTape, windings, settings: { ...settings, tin_grams_per_transformer: 0, tin_price_per_g_rial: 25000, solder_cost_rial: 15000 }, orderType: 'sample', quantity: 1 });
+assert.equal(tinFlat.pricing.operation_breakdown.find((row) => row.key === 'solder_cost_rial').amount_rial, 15000, 'flat solder fallback when grams are zero');
 assert.ok(!wrongTapeUnit.errors.some((error) => error.code === 'TAPE_UNIT_INVALID'), 'tape unit guard removed per user directive');
 
 
-const production = calculateTransformerQuote({ core, bobbin, wires, windings, settings, orderType: 'production', quantity: 100 });
+const production = calculateTransformerQuote({ core, bobbin, wires, tape: mylarTape, windings, settings, orderType: 'production', quantity: 100 });
 assert.equal(production.valid, true);
 assert.equal(production.pricing.unit_sale_rial, production.pricing.regular_unit_sale_rial);
 assert.equal(production.pricing.setup_fee_rial, 0);
@@ -259,6 +272,14 @@ assert.match(migration152, /where wi\.id=v_tape and wi\.is_active\n    \) end/, 
 assert.match(migration149, /'tapes'/, 'catalog payload exposes tapes');
 const migration146 = fs.readFileSync(path.join(root, 'supabase/migrations/146_calculator_tape_glue_per_bobbin.sql'), 'utf8');
 assert.doesNotMatch(migration146, /insert into public\.warehouse_items/i, 'migration 146 no longer creates warehouse items (user links existing ones)');
+const migration158 = fs.readFileSync(path.join(root, 'supabase/migrations/158_transfer_ledger_and_copper_tin.sql'), 'utf8');
+assert.match(migration158, /TR-DEST-/, 'migration 158 restores the destination receipt row of internal transfers');
+assert.match(migration158, /p\.method = 'account_transfer' and p\.status = 'confirmed'/);
+assert.match(migration158, /p\.transfer_to_bank_account_id = ba\.id/, 'account balances count both transfer sides');
+assert.match(migration158, /calculator-engine-1\.3\.0/);
+assert.match(migration158, /copper_price_per_g_rial/, 'formula exposes the copper gram price override');
+assert.match(migration158, /tin_grams_per_transformer/, 'formula exposes metered tin grams');
+assert.match(migration158, /tin_price_per_g_rial/, 'formula exposes the tin gram price');
 
 assert.match(migration139, /'packing_factor',coalesce\(\(p_config->>'packing_factor'\)::numeric,0\.40\)/);
 assert.match(migration139, /mylar_tape_warehouse_item_id',b\.mylar_tape_warehouse_item_id/);

@@ -417,3 +417,13 @@
 .calc-modal { border-radius: 18px; }
 .calc-secret-banner { background: linear-gradient(135deg,#0d1f35,#1e4768); border-radius: 13px; }
 .calc-secret-banner svg { color: #f8d348; }
+
+/* Site-parity numbered sections (migration 158) */
+.calc-site-head{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,#10243d,#1b365d 75%);color:#fff;border-radius:14px;padding:12px 14px;margin:0 0 14px;box-shadow:0 6px 18px rgba(16,36,61,.18)}
+.calc-site-head.second{margin-top:20px}
+.calc-site-num{min-width:30px;height:30px;border-radius:10px;display:grid;place-items:center;background:#f8d348;color:#10243d;font-weight:900;font-size:15px}
+.calc-site-head h3{margin:0;font-size:15.5px;color:#fff}
+.calc-site-head small{display:block;color:#d8dee3;font-size:11.5px;margin-top:3px;line-height:1.7}
+.calc-test-panel{margin-top:16px}
+.calc-test-panel .calc-run{margin-top:14px}
+@media(max-width:760px){.calc-site-head{flex-direction:row;align-items:flex-start}}

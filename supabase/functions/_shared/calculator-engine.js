@@ -1,4 +1,4 @@
-export const CALCULATOR_ENGINE_VERSION = 'calculator-engine-1.2.0';
+export const CALCULATOR_ENGINE_VERSION = 'calculator-engine-1.3.0';
 
 const COLORS = ['#3976e8', '#0b9c91', '#9c5bd6', '#ef8b3c', '#d84e68', '#4c9e52', '#4c7c9e', '#a66b32', '#a44a9b', '#227da3', '#7d6d39', '#b24343'];
 
@@ -225,7 +225,11 @@ export function calculateTransformerGeometry({ core, bobbin, wires = [], winding
     });
   });
 
-  const usableAreaMm2 = widthMm * heightMm * packingFactor;
+  const usableAreaMm2 = widthMm * heightMm;
+  // Migration 158: occupancy compares the physical build against the FULL
+  // window. The old formula divided by packing_factor (0.40), inflating every
+  // real ~38% fill to ~95-100% on screen; the packing factor stays published
+  // as an informational setting only.
   const areaPercent = usableAreaMm2 > 0 ? (totalCopperAreaMm2 + totalInsulationAreaMm2) / usableAreaMm2 * 100 : 0;
   const radialPercent = heightMm > 0 ? cumulativeBuildMm / heightMm * 100 : 0;
   const occupancyPercent = Math.max(areaPercent, radialPercent);
@@ -308,6 +312,9 @@ export function calculateTransformerQuote(input = {}) {
   if (tape?.warehouse_item_id) {
     // بدون گارد واحد — کاربر هر قلم انباری را برای چسب انتخاب می‌کند؛ فقط قیمت لازم است.
     if (positive(tape?.current_cost_rial) <= 0) pushError(errors, 'TAPE_PRICE_MISSING', 'بهای روز چسب انتخابی در انبار ثبت نشده است.');
+  } else {
+    // Migration 158: tape cost must never silently vanish — a missing tape item is a hard error.
+    pushError(errors, 'TAPE_ITEM_MISSING', 'قلم انبار چسب مایلار انتخاب نشده است؛ در تنظیمات نسخه فرمول «قلم پیش‌فرض نوار مایلار» یا در همان بوبین «قلم انبار چسب این بوبین» را ثبت کنید تا هزینه چسب لحاظ شود.');
   }
 
 
@@ -320,7 +327,11 @@ export function calculateTransformerQuote(input = {}) {
 
   const coreCostRial = positive(core?.current_cost_rial);
   const bobbinCostRial = positive(bobbin?.current_cost_rial);
-  const wireCostRial = geometry.wire_usage.reduce((sum, usage) => sum + usage.required_g / geometry.quantity * positive(wireMap.get(usage.wire_id)?.current_cost_rial), 0);
+  // Migration 158: formula-level copper gram price overrides every wire's
+  // warehouse gram price when configured (> 0).
+  const copperPricePerG = positive(settings.copper_price_per_g_rial);
+  const wireUnitCostRial = (wire) => (copperPricePerG > 0 ? copperPricePerG : positive(wire?.current_cost_rial));
+  const wireCostRial = geometry.wire_usage.reduce((sum, usage) => sum + usage.required_g / geometry.quantity * wireUnitCostRial(wireMap.get(usage.wire_id)), 0);
   const speed = Math.max(1, positive(settings.winding_speed_turns_per_minute, 120));
   const setupMinutes = positive(settings.setup_minutes_per_winding);
   const windingMinutes = geometry.total_turns / speed + geometry.rows.length * setupMinutes;
@@ -328,23 +339,33 @@ export function calculateTransformerQuote(input = {}) {
   const laborMinutes = windingMinutes + assemblyMinutes;
   const laborCostRial = laborMinutes / 60 * positive(settings.labor_hour_rial);
   const operationDefinitions = [
-    ['solder_cost_rial', 'حوض قلع'],
     ['varnish_cost_rial', 'شارلاک'],
     ['test_cost_rial', 'آزمون و کنترل کیفیت'],
     ['packaging_cost_rial', 'بسته‌بندی'],
     ...(input.hasGap ? [['gap_cost_rial', 'عملیات گپ هسته']] : []),
   ];
-  const operationBreakdown = operationDefinitions.map(([key, label]) => ({ key, label, amount_rial: round(positive(settings[key])) }));
+  // Migration 158: tin (solder) cost can be metered — grams per transformer ×
+  // gram price; when grams are zero the flat solder_cost_rial fallback applies.
+  const tinGramsPerUnit = positive(settings.tin_grams_per_transformer);
+  const tinPricePerG = positive(settings.tin_price_per_g_rial);
+  const tinFromGramsRial = tinGramsPerUnit > 0 && tinPricePerG > 0 ? tinGramsPerUnit * tinPricePerG : 0;
+  const solderAmountRial = tinFromGramsRial > 0 ? tinFromGramsRial : positive(settings.solder_cost_rial);
+  const solderLabel = tinFromGramsRial > 0 ? `حوض قلع (${round(tinGramsPerUnit, 2)} گرم × قیمت گرم)` : 'حوض قلع';
+  const operationBreakdown = [
+    { key: 'solder_cost_rial', label: solderLabel, amount_rial: round(solderAmountRial) },
+    ...operationDefinitions.map(([key, label]) => ({ key, label, amount_rial: round(positive(settings[key])) })),
+  ];
   const operationCostRial = operationBreakdown.reduce((sum, row) => sum + row.amount_rial, 0);
   const wireCostLines = geometry.wire_usage.map((usage) => {
     const wire = wireMap.get(usage.wire_id);
     const quantityPerUnitG = usage.required_g / geometry.quantity;
-    const unitCostRial = positive(wire?.current_cost_rial);
+    const unitCostRial = wireUnitCostRial(wire);
     return {
       wire_id: usage.wire_id,
       label: wireLabel(wire),
       quantity_per_unit_g: round(quantityPerUnitG, 6),
       unit_cost_rial_per_g: round(unitCostRial, 6),
+      unit_cost_source: copperPricePerG > 0 ? 'formula_copper_price' : 'warehouse',
       amount_rial: round(quantityPerUnitG * unitCostRial),
     };
   });
@@ -403,6 +424,9 @@ export function calculateTransformerQuote(input = {}) {
       bobbin_cost_rial: round(bobbinCostRial),
       wire_cost_rial: round(wireCostRial),
       wire_cost_lines: wireCostLines,
+      copper_price_per_g_rial: round(copperPricePerG, 6),
+      tin_grams_per_transformer: round(tinGramsPerUnit, 4),
+      tin_price_per_g_rial: round(tinPricePerG, 6),
       tape_length_per_unit_m: round(tapeLengthPerUnitM, 6),
       tape_cost_rial: round(tapeCostRial),
       winding_minutes: round(windingMinutes),
