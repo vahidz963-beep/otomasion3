@@ -269,6 +269,9 @@ export function FinancePaymentForm({
       return {
         ...current,
         method,
+        /* انتقال بین حساب‌ها همیشه برداشت از مبدأ است؛ انتخاب «دریافت» باعث
+           واریز هم‌زمان به هر دو حساب و دوبرابرشدن وجه می‌شد (رفع در mig 159) */
+        direction: method === 'account_transfer' ? 'payment' : current.direction,
         cashbox_id: method === 'cash' ? (current.cashbox_id || cashboxes[0]?.id || '') : '',
         bank_account_id: source,
         transfer_to_bank_account_id: destination,
@@ -331,6 +334,7 @@ export function FinancePaymentForm({
 
     const cleanPayment = {
       ...payment,
+      direction: payment.method === 'account_transfer' ? 'payment' : payment.direction,
       loan_id: payment.method === 'loan_payment' ? payment.loan_id || null : null,
       bank_account_id: payment.method === 'cash' ? null : payment.bank_account_id || null,
       cashbox_id: payment.method === 'cash' ? payment.cashbox_id || null : null,
@@ -397,7 +401,7 @@ export function FinancePaymentForm({
       )}
 
       <div className="finance-form-grid">
-        {!categoryMode && !isDirectExpense && <Field label="نوع"><select value={payment.direction} onChange={(e) => changeDirection(e.target.value)}><option value="receipt">دریافت</option><option value="payment">پرداخت</option></select></Field>}
+        {!categoryMode && !isDirectExpense && <Field label="نوع">{payment.method === 'account_transfer' ? <input value="انتقال بین حساب‌ها — برداشت از مبدأ" readOnly aria-readonly="true"/> : <select value={payment.direction} onChange={(e) => changeDirection(e.target.value)}><option value="receipt">دریافت</option><option value="payment">پرداخت</option></select>}</Field>}
         {isDirectExpense && <Field label="نوع اثر حسابداری"><input readOnly value="دریافت از مبدأ + هزینه / پرداخت به شخص" /></Field>}
         <Field label="روش">
           <select value={payment.method} disabled={directRevision} onChange={(e) => changeMethod(e.target.value)}>

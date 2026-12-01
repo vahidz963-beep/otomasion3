@@ -98,7 +98,7 @@ assert.match(warehouseUi, /ثبت دستی مستقل از موجودی/u);
 assert.match(warehouseUi, /اقلام دقیق ارسال‌شده/u);
 assert.doesNotMatch(financeApi, /fn_finance_issue_inventory_for_document/u, 'frontend invoice approval must never call stock issue');
 assert.match(financeApi, /fn_sync_order_reservation_for_finance_document/u);
-assert.equal(packageJson.version, '158');
+assert.equal(packageJson.version, '159');
 
 // سند ورود همیشه شماره دارد — تریگر روی INSERT و UPDATE + ترمیم سندهای بی‌شماره
 const migration156 = await readFile(new URL('../supabase/migrations/156_warehouse_receipt_number_always.sql', import.meta.url), 'utf8');
@@ -122,6 +122,13 @@ const migration158 = await readFile(new URL('../supabase/migrations/158_transfer
 assert.match(migration158, /TR-DEST-/, 'migration 158 restores destination receipt rows for internal transfers');
 assert.match(migration158, /p\.transfer_to_bank_account_id = ba\.id/, 'account turnover counts both transfer sides');
 assert.match(migration158, /calculator-engine-1\.3\.0/, 'calculator engine bumped to 1.3.0 with copper/tin pricing');
+const migration159 = await readFile(new URL('../supabase/migrations/159_opening_balance_rows_and_transfer_direction.sql', import.meta.url), 'utf8');
+assert.match(migration159, /OB-BANK-/, 'migration 159 restores bank opening-balance ledger rows');
+assert.match(migration159, /OB-CASH-/, 'migration 159 restores cashbox opening-balance ledger rows');
+assert.match(migration159, /موجودی اول دوره حساب/, 'opening balance rows carry the legacy Persian label');
+assert.match(migration159, /TR-DEST-/, 'transfer destination receipt rows stay in the ledger');
+assert.match(migration159, /fn_normalize_account_transfer_direction/, 'account transfers are normalized to direction=payment');
+assert.match(migration159, /update public\.finance_payments set direction = 'payment'/, 'existing transfer receipt rows are backfilled');
 const warehouseHook = await readFile(new URL('../src/hooks/useWarehouseData.js', import.meta.url), 'utf8');
 assert.match(warehouseHook, /reserved_qty, available_for_sale_qty/, 'stock fetch carries reserved and available quantities');
 const warehouseModule = await readFile(new URL('../src/modules/warehouse/WarehouseModule.jsx', import.meta.url), 'utf8');

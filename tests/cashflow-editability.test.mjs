@@ -65,6 +65,9 @@ assert.match(forms, /destination = \(accounts\.find\(\(account\) => account\.id 
 assert.match(forms, /transfer_to_bank_account_id: destination,/);
 assert.match(forms, /— انتخاب حساب مقصد —/, 'destination select must expose an explicit empty option (no phantom first-account display)');
 assert.match(forms, /transfer_to_bank_account_id: payment\.method === 'bank_transfer' \|\| payment\.method === 'account_transfer' \? payment\.transfer_to_bank_account_id \|\| null : null/);
+assert.match(forms, /direction: method === 'account_transfer' \? 'payment' : current\.direction/, 'switching to account_transfer forces the withdrawal direction');
+assert.match(forms, /direction: payment\.method === 'account_transfer' \? 'payment' : payment\.direction/, 'submit forces account_transfer to direction=payment');
+assert.match(forms, /انتقال بین حساب‌ها — برداشت از مبدأ/, 'the type select is replaced by a read-only transfer label');
 assert.match(forms, /const transferMethod = payment\.method === 'bank_transfer' \|\| payment\.method === 'account_transfer';/);
 assert.match(forms, /payment\.method === 'account_transfer'\s*\n\s*\? Boolean\(payment\.transfer_to_bank_account_id\) && payment\.transfer_to_bank_account_id !== payment\.bank_account_id/);
 assert.match(forms, /\{!isDirectExpense && transferMethod && <Field label=\{payment\.method === 'account_transfer' \? 'حساب مقصد انتقال' : 'حساب مقصد انتقال \(اختیاری\)'\}/);
