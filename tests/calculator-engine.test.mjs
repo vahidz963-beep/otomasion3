@@ -44,13 +44,13 @@ const settings = {
   price_rounding_rial: 10000,
 };
 
-assert.equal(CALCULATOR_ENGINE_VERSION, 'calculator-engine-1.3.0');
+assert.equal(CALCULATOR_ENGINE_VERSION, 'calculator-engine-1.4.1');
 {
   const wrapped = calculateTransformerGeometry({ core, bobbin, wires, windings: windings.map((row, index) => ({ ...row, insulation_wraps: index === 0 ? 1 : 0 })), settings, orderType: 'sample', quantity: 1 });
   assert.equal(wrapped.rows[0].insulation_wraps, 1, 'row override stored on the engineering row');
-  assert.equal(wrapped.rows[0].layer_insulation_mm, 0.05, 'single wrap = one tape thickness per layer');
+  assert.equal(wrapped.rows[0].winding_insulation_mm, 0.05, 'single wrap = one tape thickness per winding');
   assert.equal(wrapped.rows[1].insulation_wraps, 0, 'zero wraps allowed for a winding');
-  assert.equal(wrapped.rows[1].layer_insulation_mm, 0, 'zero wraps means no layer insulation');
+  assert.equal(wrapped.rows[1].winding_insulation_mm, 0, 'zero wraps means no winding insulation band');
   const defaultRun = calculateTransformerGeometry({ core, bobbin, wires, windings, settings, orderType: 'sample', quantity: 1 });
   assert.equal(defaultRun.rows[0].insulation_wraps, 3, 'rows without the field fall back to the formula default');
   assert.ok(wrapped.rows[0].build_mm < defaultRun.rows[0].build_mm, 'fewer wraps shrink the winding build');
@@ -72,18 +72,18 @@ assert.ok(geometry.wire_usage.every((row) => row.required_g > 0 && row.available
 assert.ok(geometry.area_percent > 0 && geometry.radial_percent > 0);
 assert.equal(geometry.rows[0].turns_per_layer, 36, 'outer enamel diameter drives physical turns per layer');
 assert.equal(geometry.rows[0].calculated_layers, 3);
-assert.equal(geometry.rows[0].build_mm, 1.35, 'build = 3 layers x (0.3mm copper + 3x0.05mm insulation wraps)');
-assert.equal(geometry.rows[0].layer_insulation_mm, 0.15, 'insulation wraps per layer = 3 x 0.05mm');
+assert.equal(geometry.rows[0].build_mm, 1.05, 'build = 3 x 0.3mm copper layers + one 3x0.05mm winding insulation band (per-winding tape, engine 1.4.0)');
+assert.equal(geometry.rows[0].winding_insulation_mm, 0.15, 'insulation wraps per winding = 3 x 0.05mm');
 assert.equal(geometry.rows[1].separator_before_mm, 0, 'the previous layer tape wraps act as the inter-winding separator');
 assert.equal(geometry.rows[1].build_mm, 0.65);
-assert.equal(geometry.total_build_mm, 2);
-assert.equal(geometry.total_length_m, 4.395434);
-assert.equal(geometry.copper_weight_per_unit_g, 3.730817);
-assert.equal(geometry.area_percent, 30.7615);
-assert.equal(geometry.radial_percent, 38.4615);
-assert.equal(geometry.occupancy_percent, 38.4615, 'migration 158: real build vs full window — no 2.5x inflation');
-assert.equal(geometry.mylar_tape_length_per_unit_m, 0.599695, 'per-layer insulation wraps + finishing wraps are metered');
-assert.equal(geometry.finishing_tape_length_per_unit_m, 0.134642);
+assert.equal(geometry.total_build_mm, 1.7);
+assert.equal(geometry.total_length_m, 4.271027);
+assert.equal(geometry.copper_weight_per_unit_g, 3.609577);
+assert.equal(geometry.area_percent, 24.9923);
+assert.equal(geometry.radial_percent, 32.6923);
+assert.equal(geometry.occupancy_percent, 32.6923, 'migration 158 full-window denominator + migration 160 per-winding insulation band');
+assert.equal(geometry.mylar_tape_length_per_unit_m, 0.369053, 'per-winding insulation bands + finishing wraps are metered (engine 1.4.0)');
+assert.equal(geometry.finishing_tape_length_per_unit_m, 0.128987);
 assert.equal(geometry.mylar_tape_rolls_needed, 1, 'a 66m roll covers the whole order');
 assert.equal(geometry.core_tape_length_per_unit_m, 0, 'core without center_leg_mm contributes zero core wraps (test core has no center leg)');
 
@@ -147,6 +147,11 @@ assert.equal(tapeRow.unit, 'متر');
 const totalTapePerUnit = withMaterials.engineering.mylar_tape_length_per_unit_m + withMaterials.engineering.core_tape_length_per_unit_m;
 assert.ok(Math.abs(tapeRow.quantity_per_unit - totalTapePerUnit) < 0.000001, 'tape row includes core wraps');
 assert.ok(Math.abs(withMaterials.pricing.tape_cost_rial - totalTapePerUnit * 25000) < 0.01, 'tape price = consumed meters x meter price');
+const rollTape = { ...mylarTape, unit: 'عدد', current_cost_rial: 1650000 };
+const rollPriced = calculateTransformerQuote({ core, bobbin, wires, tape: rollTape, windings, settings, orderType: 'sample', quantity: 1 });
+assert.equal(rollPriced.pricing.tape_price_basis, 'per_roll', 'a non-meter tape item is priced per roll');
+assert.ok(Math.abs(rollPriced.pricing.tape_price_per_meter_rial - 1650000 / 66) < 0.5, 'per-meter price = roll price / 66');
+assert.ok(Math.abs(rollPriced.pricing.tape_cost_rial - totalTapePerUnit * (1650000 / 66)) < 0.5, 'roll-priced tape cost = meters x (roll price / roll length)');
 assert.ok(Math.abs(withMaterials.pricing.direct_cost_rial - (noTape.pricing.direct_cost_rial + withMaterials.pricing.tape_cost_rial)) < 0.01, 'tape extends the per-unit direct cost');
 assert.ok(Math.abs(withMaterials.pricing.total_sale_rial - noTape.pricing.total_sale_rial) > 0, 'tape affects the sale price');
 
@@ -208,8 +213,9 @@ assert.match(staffReport, /جدول محاسبات قیمت/, 'staff page 2 keep
 assert.match(staffReport, /پارامترهای محاسبه و تولید/);
 assert.match(staffReport, /چک‌لیست کنترل کیفیت/);
 assert.match(staffReport, /چسب مایلار/, 'staff cost table includes metered mylar tape');
+assert.match(staffReport, /calculator-engine-1\.4\.1/, 'staff PDF reports the live engine version, not a stale constant');
 assert.doesNotMatch(staffReport, /چسب هسته/, 'core glue label is fully removed from reports');
-assert.match(staffReport, /insulation_per_layer_mm|عایق هر لایه/, 'staff parameters include per-layer insulation');
+assert.match(staffReport, /insulation_per_winding_mm|عایق هر سیم‌پیچ/, 'staff parameters include per-winding insulation');
 assert.equal((customerReport.match(/class="page(?: [^"]*)?"/g) || []).length, 1, 'customer datasheet is exactly one page');
 assert.equal((staffReport.match(/class="page(?: [^"]*)?"/g) || []).length, 2, 'staff PDF is the datasheet plus one confidential page');
 assert.match(customerReport, /@font-face[\s\S]*Aryaman Vazirmatn[\s\S]*vazirmatn-v16-arabic-wght-normal\.woff2/, 'customer PDF embeds the versioned local site font contract');
@@ -402,7 +408,7 @@ assert.doesNotMatch(edgeSource.match(/function safePublicEngineering[\s\S]*?\n}/
 assert.match(edgeSource, /showPricingBreakdown = isAdmin \|\| Boolean/);
 assert.match(edgeSource, /mylar_tape_warehouse_item_id/);
 assert.doesNotMatch(edgeSource, /core_glue_warehouse_item_id/, 'edge no longer wires a gram glue item');
-assert.match(edgeSource, /واحد آن «متر» نیست/, 'edge guards the meter-unit tape item');
+assert.match(edgeSource, /configuredTapeId && !context\.tape_item/, 'edge fails loudly when the configured formula default tape cannot resolve (mig-152 chain)');
 assert.match(edgeSource, /sanitizeTestData/, 'edge sanitizes optional test data');
 assert.match(edgeSource, /test_data: payload\.test_data/, 'edge stores the sanitized test data with the quote snapshot');
 assert.match(edgeSource, /insulation_wraps/, 'edge forwards the per-winding tape wraps');
@@ -427,7 +433,8 @@ assert.match(plugin, /public_quote_confirm/);
 const previewRouteSource = plugin.match(/public function quote_route[\s\S]*?public function confirm_route/)?.[0] || '';
 assert.doesNotMatch(previewRouteSource, /set_transient|public_quote['"]/, 'public preview neither saves a cart snapshot nor calls the legacy saving action');
 const pluginJs = fs.readFileSync(path.join(root, 'wordpress/aryaman-calculator-connector/assets/calculator.js'), 'utf8');
-assert.doesNotMatch(pluginJs, /Ø|data-key="arrangement"/);
+assert.match(pluginJs, /data-key="arrangement"/, 'site winding rows expose the side/bundle arrangement select (engine parity)');
+assert.doesNotMatch(pluginJs, /Ø/, 'wire labels must use mm and parenthesized AWG without the diameter symbol');
 assert.match(pluginJs, /mm\$\{wire\.awg \? ` \(AWG/);
 assert.match(pluginJs, /mm\$\{wire\.awg/, 'wire unit hugs the number (0.15mm)');
 assert.match(pluginJs, /config\.confirmUrl/);

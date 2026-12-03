@@ -220,13 +220,17 @@ async function calculateAndMaybeSave(raw: Record<string, unknown>, actorId: stri
   // Meter-priced Mylar tape (only material for layer insulation, finishing and core wraps) is optional formula-
   // configured warehouse items; when configured they must resolve to a valid
   // active item with the correct unit (guaranteed by fn_calculator_get_context).
-  const tapeItemId = safeUuid(context.formula?.config?.mylar_tape_warehouse_item_id);
-  if (tapeItemId && !context.tape_item) throw new Error('قلم انبار چسب مایلار معتبر نیست یا واحد آن «متر» نیست');
+  // Tape resolution follows the full migration-152 chain inside
+  // fn_calculator_get_context: bobbin catalog tape → bobbin direct warehouse
+  // item → formula default. context.tape_item is the already-resolved item;
+  // the engine's TAPE_ITEM_MISSING only fires when nothing resolves at all.
+  const configuredTapeId = safeUuid(context.formula?.config?.mylar_tape_warehouse_item_id);
+  if (configuredTapeId && !context.tape_item) throw new Error('قلم پیش‌فرض چسب مایلار در نسخهٔ فرمول فعال نیست؛ در تنظیمات نسخه فرمول اصلاح یا خالی کنید');
   const result = calculateTransformerQuote({
     core: context.core,
     bobbin: context.bobbin,
     wires: context.wires,
-    tape: tapeItemId ? context.tape_item : null,
+    tape: context.tape_item ?? null,
     windings: payload.windings,
     settings: context.formula.config,
     orderType: payload.order_type,
@@ -258,7 +262,7 @@ async function calculateAndMaybeSave(raw: Record<string, unknown>, actorId: stri
     has_gap: payload.has_gap,
     gap_value_um: payload.gap_value_um || null,
     test_data: payload.test_data,
-    mylar_tape: tapeItemId && context.tape_item ? {
+    mylar_tape: context.tape_item ? {
       warehouse_item_id: context.tape_item.warehouse_item_id,
       warehouse_code: context.tape_item.warehouse_code,
       warehouse_name: context.tape_item.warehouse_name,

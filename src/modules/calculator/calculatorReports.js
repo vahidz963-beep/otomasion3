@@ -1,3 +1,4 @@
+import { CALCULATOR_ENGINE_VERSION } from '../../../supabase/functions/_shared/calculator-engine.js';
 import { ARYAMAN_FONT_FAMILY_CSS, buildAryamanFontFaceCss, getAryamanFontBaseUrl } from '../../lib/typography.js';
 
 const faNumber = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 3 });
@@ -136,7 +137,7 @@ function staffPage(data) {
   const engineering = data.engineering || {};
   const costRows = pricing ? (() => {
     const wires = (pricing.wire_cost_lines || []).map((row) => `<tr><td>سیم ${esc(row.label || '')}</td><td>${number(row.quantity_per_unit_g)} گرم × ${toman(row.unit_cost_rial_per_g)}</td><td>${toman(row.amount_rial)}</td></tr>`).join('');
-    const tapeRow = `<tr><td>چسب مایلار</td><td>${number(pricing.tape_length_per_unit_m)} متر هر عدد × بهای متر</td><td>${toman(pricing.tape_cost_rial)}</td></tr>`;
+    const tapeRow = `<tr><td>چسب مایلار</td><td>${number(pricing.tape_length_per_unit_m)} متر هر عدد × ${pricing.tape_price_basis === 'per_roll' ? `بهای رول ${number(pricing.tape_roll_length_m)}متری (هر متر ${toman(pricing.tape_price_per_meter_rial)})` : 'بهای متر'}</td><td>${toman(pricing.tape_cost_rial)}</td></tr>`;
     const glueRow = '';
     const operations = (pricing.operation_breakdown || []).map((row) => `<tr><td>${esc(row.label)}</td><td>هزینه عملیات هر عدد</td><td>${toman(row.amount_rial)}</td></tr>`).join('');
     return `<tr><td>هسته</td><td>۱ عدد برای هر ترانس</td><td>${toman(pricing.core_cost_rial)}</td></tr><tr><td>بوبین</td><td>۱ عدد برای هر ترانس</td><td>${toman(pricing.bobbin_cost_rial)}</td></tr>${wires}${tapeRow}${glueRow}<tr><td>دستمزد</td><td>${number(pricing.labor_minutes)} دقیقه · نرخ ساعتی ${toman(pricing.labor_hour_rial)}</td><td>${toman(pricing.labor_cost_rial)}</td></tr>${operations}<tr class="total"><td>بهای مستقیم</td><td>قطعات + کار + عملیات</td><td>${toman(pricing.direct_cost_rial)}</td></tr><tr><td>سربار</td><td>${number(pricing.overhead_percent)}٪</td><td>${toman(pricing.overhead_cost_rial)}</td></tr><tr class="total"><td>بهای تمام‌شده</td><td>مبنای قیمت‌گذاری</td><td>${toman(pricing.total_cost_rial)}</td></tr><tr><td>سود افزایشی</td><td>${number(pricing.profit_percent)}٪</td><td>${toman(pricing.profit_amount_rial)}</td></tr><tr><td>قیمت عادی هر عدد</td><td>پس از گردکردن</td><td>${toman(pricing.regular_unit_sale_rial)}</td></tr>${Number(pricing.sample_surcharge_rial) !== 0 ? `<tr><td>افزایش سفارش نمونه</td><td>ضریب ${number(pricing.sample_multiplier)}</td><td>${toman(pricing.sample_surcharge_rial)}</td></tr>` : ''}<tr><td>ستاپ سفارش</td><td>یک‌بار برای سفارش</td><td>${toman(pricing.setup_fee_rial)}</td></tr><tr class="grand"><td>مبلغ نهایی سفارش</td><td>${number(pricing.quantity, 0)} عدد</td><td>${toman(pricing.total_sale_rial)}</td></tr>`;
@@ -150,7 +151,7 @@ function staffPage(data) {
     <div class="ds-cols">
       <div class="ds-wrap"><table class="ds-fin"><thead><tr><th>هندسه و سیم</th><th>مقدار</th></tr></thead><tbody>
         <tr><td>ضریب پرشدگی</td><td>${number(engineering.packing_factor)}</td></tr>
-        <tr><td>عایق هر لایه (دورهای چسب)</td><td>${number(engineering.insulation_per_layer_mm ?? engineering.insulation_mm)} mm</td></tr>
+        <tr><td>عایق هر سیم‌پیچ (دورهای چسب)</td><td>${number(engineering.insulation_per_winding_mm ?? engineering.insulation_per_layer_mm ?? engineering.insulation_mm)} mm</td></tr>
         <tr><td>دور کل</td><td>${number(engineering.total_turns, 0)}</td></tr>
         <tr><td>طول سیم</td><td>${number(engineering.total_length_m)} متر</td></tr>
         <tr><td>وزن مس</td><td>${number(engineering.copper_weight_per_unit_g)} گرم</td></tr>
@@ -165,7 +166,7 @@ function staffPage(data) {
         <tr><td>زمان کل کار</td><td>${pricing ? `${number(pricing.labor_minutes)} دقیقه` : '—'}</td></tr>
         <tr><td>سود نسخه</td><td>${pricing ? `${number(pricing.profit_percent)}٪` : '—'}</td></tr>
         <tr><td>نسخه فرمول</td><td>${valueOrDash(data.formulaVersion)}</td></tr>
-        <tr><td>موتور محاسبه</td><td>calculator-engine-1.2.0</td></tr>
+        <tr><td>موتور محاسبه</td><td>${CALCULATOR_ENGINE_VERSION}</td></tr>
       </tbody></table></div>
     </div>
     ${sectionTitle('ج', 'چک‌لیست کنترل کیفیت', 'پس از ساخت توسط واحد تولید/کنترل کیفیت تکمیل شود')}

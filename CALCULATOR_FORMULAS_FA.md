@@ -1,6 +1,6 @@
 # مستند کامل فرمول‌های مرکز محاسبه (نسخه ۱۳۹.۰.۵)
 
-**موتور:** `calculator-engine-1.2.0` — اجرای ۱۰۰٪ سمت سرور در Supabase Edge Function (`calculator-api`).
+**موتور:** `calculator-engine-1.3.0` — اجرای ۱۰۰٪ سمت سرور در Supabase Edge Function (`calculator-api`).
 **فرمول:** نسخه‌دار در جدول `calculator.formula_versions` (نسخه داخلی بتا فعال؛ انتشار عمومی تا تأیید کالیبراسیون **خاموش**).
 **قیمت و موجودی:** فقط از قلم انبار متصل خوانده می‌شود (`v_warehouse_currency_prices` و `v_sales_stock_overview`)؛ هیچ عددی از ورودی کاربر یا فرمول محرمانه به مرورگر نمی‌رود.
 
@@ -251,4 +251,4 @@ A = π × d² ÷ 4                       (مقطع یک رشته، mm²)
 | `minimum_production_quantity` / `maximum_sample_quantity` | 100 / 99 | محدودیت سفارش (ثابت در انتشار) |
 | `show_internal_pricing_breakdown` | false | نمایش ریز محرمانه به کارکنان مجاز |
 
-> انتشار نسخه جدید (`fn_calculator_publish_transformer_formula`) نسخه فعال قبلی را بازنشسته می‌کند، پرچم‌های عمومی را خاموش می‌کند و `engine_version` را روی `calculator-engine-1.2.0` می‌نویسد؛ Edge Function اگر نسخه موتور و فرمول هم‌خوان نباشد خطای «نسخه موتور و فرمول هم‌خوان نیست» می‌دهد — پس استقرار Migration 139 و Deploy هم‌زمان انجام شود.
+> انتشار نسخه جدید (`fn_calculator_publish_transformer_formula`) نسخه فعال قبلی را بازنشسته می‌کند، پرچم‌های عمومی را خاموش می‌کند و `engine_version` را روی `calculator-engine-1.3.0` می‌نویسد؛ Edge Function اگر نسخه موتور و فرمول هم‌خوان نباشد خطای «نسخه موتور و فرمول هم‌خوان نیست» می‌دهد — پس استقرار Migration 139 و Deploy هم‌زمان انجام شود.

@@ -383,5 +383,26 @@ for (const backdrop of ['.finance-modal-backdrop', '.finance-detail-modal-backdr
   assert.match(appSource, new RegExp(backdrop.replace(/-/g, '\\-')), `Escape handler covers ${backdrop}`);
 }
 assert.match(appSource, /detail-close-btn, \[aria-label="بستن"\], header button/, 'Escape prefers the explicit close control, falls back to backdrop mousedown');
+const calculatorSource = readFileSync(new URL('../src/modules/calculator/CalculatorModule.jsx', import.meta.url), 'utf8');
+const endpointSource = readFileSync(new URL('../supabase/functions/calculator-api/index.ts', import.meta.url), 'utf8');
+assert.match(endpointSource, /tape: context\.tape_item \?\? null/, 'endpoint passes the migration-152 resolved tape (bobbin chain first, formula default fallback)');
+assert.match(endpointSource, /configuredTapeId && !context\.tape_item/, 'a stale formula default tape fails loudly instead of silently dropping the cost');
+assert.match(calculatorSource, /const tapeChoices = addedConsumable \? \[\.\.\.\(catalog\?\.warehouse_items \|\| \[\]\), addedConsumable\] : \(catalog\?\.warehouse_items \|\| \[\]\)/, 'formula default tape picker lists every active warehouse item, not only meter units');
+const robotsTxt = readFileSync(new URL('../public/robots.txt', import.meta.url), 'utf8');
+assert.match(robotsTxt, /Disallow: \/\n/, 'the internal automation SPA ships a disallow-all robots.txt');
+const netlifyHeaders = readFileSync(new URL('../public/_headers', import.meta.url), 'utf8');
+assert.match(netlifyHeaders, /X-Robots-Tag: noindex, nofollow/, 'automation responses carry a noindex X-Robots-Tag');
+const connectorJs = readFileSync(new URL('../wordpress/aryaman-calculator-connector/assets/calculator.js', import.meta.url), 'utf8');
+const connectorCss = readFileSync(new URL('../wordpress/aryaman-calculator-connector/assets/calculator.css', import.meta.url), 'utf8');
+assert.match(connectorJs, /data-key="arrangement"/, 'site winding rows expose the side/bundle arrangement select');
+assert.doesNotMatch(connectorJs, /arrangement: 'side', layer_mode: 'auto'/, 'site payload no longer forces the side arrangement');
+assert.match(connectorJs, /بعد از پایان همین سیم‌پیچ/, 'site tape-wrap column matches the per-winding insulation model');
+assert.match(connectorJs, /در حال به‌روزرسانی…/, 'site live fill shows the updating label while recalculating');
+assert.match(connectorCss, /\.ary-live-fill\.loading::before\{content:'در حال به‌روزرسانی…'/, 'a dark updating chip sits at the fill box corner');
+assert.match(connectorCss, /font-size:16px/, 'mobile inputs use 16px to prevent iOS zoom');
+assert.match(connectorCss, /@media\(max-width:700px\)\{\s*\.aryaman-calculator/, 'dedicated mobile tuning block exists');
+assert.match(connectorCss, /\.ary-diagram-grid\{grid-template-columns:1fr\}/, 'fill diagrams stack on phones');
+const connectorPhp = readFileSync(new URL('../wordpress/aryaman-calculator-connector/aryaman-calculator-connector.php', import.meta.url), 'utf8');
+assert.match(connectorPhp, /Version: 1\.8\.7/, 'connector bumped to 1.8.7');
 
 console.log('UI_WORKFLOW_REGRESSIONS_OK');

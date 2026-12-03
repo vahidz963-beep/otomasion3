@@ -83,10 +83,10 @@
     const startPin = Math.min(maxPin, index * 2 + 1);
     const endPin = Math.min(maxPin, index * 2 + 2);
     const name = index === 0 ? 'اولیه' : index === 1 ? 'ثانویه' : `نمونه ${numberFa(index + 1)}`;
-    return `<tr data-winding><td class="ary-row-no">N${index + 1}</td><td><input data-key="name" value="${esc(name)}"></td><td><select data-key="start_pin">${pinOptions(startPin)}</select></td><td><select data-key="end_pin">${pinOptions(endPin)}</select></td><td><input data-key="turns" type="number" min="1" value="${index === 0 ? 100 : 20}"></td><td><select data-key="wire_id">${wireOptions}</select></td><td><input data-key="strands" type="number" min="1" max="20" value="1"></td><td title="دور چسب مایلار بعد از هر لایه این سیم‌پیچ"><input data-key="insulation_wraps" type="number" min="0" max="20" value="3"></td><td><select data-key="direction"><option value="cw">ساعتگرد</option><option value="ccw">پادساعتگرد</option></select></td><td><button type="button" class="ary-row-del" data-remove-winding aria-label="حذف سیم‌پیچ">×</button></td></tr>`;
+    return `<tr data-winding><td class="ary-row-no">N${index + 1}</td><td><input data-key="name" value="${esc(name)}"></td><td><select data-key="start_pin">${pinOptions(startPin)}</select></td><td><select data-key="end_pin">${pinOptions(endPin)}</select></td><td><input data-key="turns" type="number" min="1" value="${index === 0 ? 100 : 20}"></td><td><select data-key="wire_id">${wireOptions}</select></td><td><input data-key="strands" type="number" min="1" max="20" value="1"></td><td><select data-key="arrangement"><option value="side" title="رشته‌ها کنار هم، هر دور تخت">کنارهم</option><option value="bundle" title="رشته‌ها تابیده (مثل کابل)">تابیده</option></select></td><td title="دور چسب مایلار بعد از پایان همین سیم‌پیچ"><input data-key="insulation_wraps" type="number" min="0" max="20" value="3"></td><td><select data-key="direction"><option value="cw">ساعتگرد</option><option value="ccw">پادساعتگرد</option></select></td><td><button type="button" class="ary-row-del" data-remove-winding aria-label="حذف سیم‌پیچ">×</button></td></tr>`;
   }
   function windingTableShell(wires, maxPin) {
-    return `<div class="ary-table-wrap ary-wind-table-wrap"><table class="ary-technical-table ary-wind-table"><thead><tr><th>ردیف</th><th>نام</th><th>شروع</th><th>پایان</th><th>دور</th><th>سیم</th><th>رشته</th><th>چسب هر لایه (دور)</th><th>جهت</th><th></th></tr></thead><tbody data-windings></tbody></table></div>`;
+    return `<div class="ary-table-wrap ary-wind-table-wrap"><table class="ary-technical-table ary-wind-table"><thead><tr><th>ردیف</th><th>نام</th><th>شروع</th><th>پایان</th><th>دور</th><th>سیم</th><th>رشته</th><th>آرایش</th><th>چسب بعد سیم‌پیچ (دور)</th><th>جهت</th><th></th></tr></thead><tbody data-windings></tbody></table></div>`;
   }
 
   function renderApp(root, catalog) {
@@ -96,7 +96,7 @@
     root.innerHTML = `<div class="ary-head"><span>مرکز محاسبه آریامن</span><h2>محاسبه ترانس سفارشی</h2></div><div class="ary-body">
 <section class="ary-fieldset"><div class="ary-legend"><i>۱</i><div><h3>اطلاعات مشتری و سفارش</h3><small>نوع سفارش، تعداد و مشخصات تماس</small></div></div><div class="ary-grid"><label>نوع سفارش<select data-order-type><option value="sample">سفارش نمونه ترانس · ۱–۹۹ عدد</option><option value="production">سفارش تعداد · +۱۰۰ عدد</option></select></label><label>تعداد سفارش<input data-quantity type="number" min="1" max="99" value="1"></label></div><div class="ary-grid" style="margin-top:10px"><label>عنوان پروژه<input data-project></label><label>نام مشتری<input data-customer-name autocomplete="name"></label><label>شماره تماس<input data-customer-phone inputmode="tel" autocomplete="tel"></label></div></section>
 <section class="ary-fieldset"><div class="ary-legend"><i>۲</i><div><h3>انتخاب هسته و بوبین</h3><small>مدل فریت، بوبین متناظر و وضعیت گپ</small></div></div><div class="ary-grid"><label>مدل هسته<select data-core><option value="">انتخاب هسته</option>${cores.map((core) => `<option value="${esc(core.id)}" ${core.calculable ? '' : 'disabled'}>${esc(core.model_code)}${core.calculable ? '' : ' · نیازمند تکمیل'}</option>`).join('')}</select><small data-core-stock class="ary-stock-hint">پس از انتخاب، وضعیت موجودی نمایش داده می‌شود.</small></label><label>مدل بوبین<select data-bobbin disabled><option value="">ابتدا هسته را انتخاب کنید</option></select><small data-bobbin-stock class="ary-stock-hint">پس از انتخاب، وضعیت موجودی نمایش داده می‌شود.</small></label><label class="ary-check ary-span-2"><input data-gap type="checkbox"><span>هسته دارای گپ است</span></label><label class="ary-check ary-gap-value" data-gap-value-wrap><input data-gap-value type="number" min="1" step="1" placeholder="مثلاً 300"><span>مقدار گپ (µm)</span></label></div></section>
-<section class="ary-fieldset"><div class="ary-legend"><i>۳</i><div><h3>اطلاعات سیم‌پیچ‌ها</h3><small>دور، سیم، رشته، چسب هر لایه و جهت هر سیم‌پیچ</small></div></div><div data-windings-shell></div><div class="ary-winding-footer"><button type="button" data-add-winding>+ افزودن سیم‌پیچ</button></div><div class="ary-live-fill" data-live-fill><div><span>درصد پرشدگی پنجره</span><b>—</b></div><div class="ary-live-fill__track"><i></i></div><small>پس از انتخاب هسته، بوبین و سیم به‌صورت خودکار نمایش داده می‌شود.</small></div></section>
+<section class="ary-fieldset"><div class="ary-legend"><i>۳</i><div><h3>اطلاعات سیم‌پیچ‌ها</h3><small>دور، سیم، رشته، آرایش، چسب پایانی هر سیم‌پیچ و جهت</small></div></div><div data-windings-shell></div><div class="ary-winding-footer"><button type="button" data-add-winding>+ افزودن سیم‌پیچ</button></div><div class="ary-live-fill" data-live-fill><div><span>درصد پرشدگی پنجره</span><b>—</b></div><div class="ary-live-fill__track"><i></i></div><small>پس از انتخاب هسته، بوبین و سیم به‌صورت خودکار نمایش داده می‌شود.</small></div></section>
 <details class="ary-optional"><summary><div class="ary-legend"><i>۴</i><div><h3>اطلاعات اختیاری</h3><small>اندوکتانس‌ها و توضیحات — در صورت نیاز باز کنید؛ خالی بماند لحاظ نمی‌شود.</small></div></div></summary><div class="ary-grid" style="margin-top:10px"><label>اندوکتانس اولیه (mH)<input data-ind-primary inputmode="decimal" placeholder="مثلاً 12.5"></label><label>اندوکتانس ثانویه (mH)<input data-ind-secondary inputmode="decimal" placeholder="مثلاً 3.2"></label><label>اندوکتانس نشتی (µH)<input data-ind-leakage inputmode="decimal" placeholder="مثلاً 45"></label></div><label style="margin-top:10px">شرح و توضیحات تکمیلی<textarea data-notes rows="3" placeholder="هر نکتهٔ اضافه دربارهٔ طراحی، ساخت یا تست"></textarea></label></details>
 <div data-message></div><button type="button" class="ary-submit" data-submit>محاسبه و نمایش نتیجه</button><div data-result></div></div>`;
     const coreSelect = root.querySelector('[data-core]');
@@ -133,7 +133,7 @@
           ind_leakage: (root.querySelector('[data-ind-leakage]')?.value || '').trim(),
           notes: (root.querySelector('[data-notes]')?.value || '').trim(),
         },
-        windings: rows.map((row) => ({ ...row, arrangement: 'side', layer_mode: 'auto', requested_layers: 1 })),
+        windings: rows.map((row) => ({ ...row, arrangement: row.arrangement === 'bundle' ? 'bundle' : 'side', layer_mode: 'auto', requested_layers: 1 })),
       };
     }
 
@@ -153,6 +153,7 @@
         return;
       }
       liveHost.classList.add('loading');
+      liveHost.querySelector('b').textContent = 'در حال به‌روزرسانی…';
       try {
         const response = await fetch(config.quoteUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ payload }) });
         const data = await response.json().catch(() => ({}));

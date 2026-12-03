@@ -1,4 +1,4 @@
-export const CALCULATOR_ENGINE_VERSION = 'calculator-engine-1.3.0';
+export const CALCULATOR_ENGINE_VERSION = 'calculator-engine-1.4.1';
 
 const COLORS = ['#3976e8', '#0b9c91', '#9c5bd6', '#ef8b3c', '#d84e68', '#4c9e52', '#4c7c9e', '#a66b32', '#a44a9b', '#227da3', '#7d6d39', '#b24343'];
 
@@ -150,40 +150,40 @@ export function calculateTransformerGeometry({ core, bobbin, wires = [], winding
       pushError(errors, 'LAYERS_INSUFFICIENT', `ردیف ${line}: ${calculatedLayers} لایه کافی نیست؛ حداقل ${automaticLayers} لایه لازم است.`, line);
     }
 
-    // Insulation: tape turns after EVERY physical layer. Default comes from
-    // `insulationWrapsPerLayer` (formula), but each winding row may override it
-    // with `insulation_wraps` (0-20) so the customer can choose fewer/more tape
-    // layers for that specific winding. Thickness per turn = insulationMm.
-    // The last layer's wraps also act as the separator before the next winding.
+    // Insulation (migration 160 / engine 1.4.0 — workshop practice): the mylar
+    // tape is applied ONCE per winding, after that winding completes — NOT
+    // after every copper layer. Each winding therefore adds copper layers ×
+    // bundle height plus a single insulation band of wraps × tape thickness.
+    // Default comes from `insulationWrapsPerLayer` (formula), but each winding
+    // row may override it with `insulation_wraps` (0-20). The band also acts
+    // as the separator before the next winding.
     const windingWraps = source.insulation_wraps == null || source.insulation_wraps === ''
       ? insulationWrapsPerLayer
       : Math.min(20, Math.max(0, Math.trunc(finite(source.insulation_wraps, insulationWrapsPerLayer))));
-    const layerInsulationMm = windingWraps * insulationMm;
-    const windingBuildMm = calculatedLayers * (bundleHeightMm + layerInsulationMm);
+    const windingInsulationMm = windingWraps * insulationMm;
+    const windingBuildMm = calculatedLayers * bundleHeightMm + windingInsulationMm;
     const allocatedBuildMm = windingBuildMm;
     let windingTapeLengthMm = 0;
     let remaining = Math.max(0, turns);
     let lengthM = 0;
     for (let layer = 0; layer < calculatedLayers && remaining > 0; layer += 1) {
       const layerTurns = Math.min(remaining, turnsPerLayer);
-      const radialCenterMm = cumulativeBuildMm + layer * (bundleHeightMm + layerInsulationMm) + bundleHeightMm / 2;
+      const radialCenterMm = cumulativeBuildMm + layer * bundleHeightMm + bundleHeightMm / 2;
       const adjustedMltMm = baseMltMm + 2 * Math.PI * radialCenterMm;
       lengthM += (layerTurns * adjustedMltMm * strands) / 1000;
       remaining -= layerTurns;
     }
-    // Tape length: one revolution per insulation wrap around each layer; wrap
-    // j of the layer sits at the layer's copper outer radius + j×thickness.
-    for (let layer = 0; layer < calculatedLayers; layer += 1) {
-      const layerOuterRadiusMm = cumulativeBuildMm + layer * (bundleHeightMm + layerInsulationMm) + bundleHeightMm;
-      for (let wrap = 0; wrap < windingWraps; wrap += 1) {
-        windingTapeLengthMm += baseMltMm + 2 * Math.PI * (layerOuterRadiusMm + wrap * insulationMm);
-      }
+    // Tape length: the per-winding band is wrapped around the finished
+    // winding; wrap j sits at the winding's copper outer radius + j×thickness.
+    const windingOuterRadiusMm = cumulativeBuildMm + calculatedLayers * bundleHeightMm;
+    for (let wrap = 0; wrap < windingWraps; wrap += 1) {
+      windingTapeLengthMm += baseMltMm + 2 * Math.PI * (windingOuterRadiusMm + wrap * insulationMm);
     }
     const windingTapeLengthM = windingTapeLengthMm / 1000;
     const copperAreaMm2 = Math.PI * diameterMm ** 2 / 4;
     const weightKg = copperAreaMm2 * lengthM * density / 1000;
     const copperOccupiedAreaMm2 = Math.max(0, turns) * strands * copperAreaMm2;
-    const insulationAreaMm2 = widthMm * calculatedLayers * layerInsulationMm;
+    const insulationAreaMm2 = widthMm * windingWraps * insulationMm;
     cumulativeBuildMm += allocatedBuildMm;
     totalCopperAreaMm2 += copperOccupiedAreaMm2;
     totalInsulationAreaMm2 += insulationAreaMm2;
@@ -214,7 +214,7 @@ export function calculateTransformerGeometry({ core, bobbin, wires = [], winding
       bundle_height_mm: round(bundleHeightMm),
       turns_per_layer: turnsPerLayer,
       separator_before_mm: 0,
-      layer_insulation_mm: round(layerInsulationMm),
+      winding_insulation_mm: round(windingInsulationMm),
       build_mm: round(windingBuildMm),
       allocated_build_mm: round(allocatedBuildMm),
       length_m: round(lengthM),
@@ -282,7 +282,7 @@ export function calculateTransformerGeometry({ core, bobbin, wires = [], winding
     radial_percent: round(radialPercent, 4),
     occupancy_percent: round(occupancyPercent, 4),
     insulation_mm: round(insulationMm),
-    insulation_per_layer_mm: round(insulationWrapsPerLayer * insulationMm),
+    insulation_per_winding_mm: round(insulationWrapsPerLayer * insulationMm),
     insulation_wraps_per_layer: insulationWrapsPerLayer,
     packing_factor: round(packingFactor),
     mylar_tape_length_per_unit_m: mylarTapePerUnitM,
@@ -373,7 +373,18 @@ export function calculateTransformerQuote(input = {}) {
   // همهٔ چسب‌ها فقط مایلار با واحد «متر»: عایق لایه‌ها + دور ترانس نهایی + دور هسته.
   // یک ردیف BOM واحد «tape» با متراژ کل؛ قیمت از قلم انبار مایلار همان بوبین.
   const tapeLengthPerUnitM = positive(geometry.mylar_tape_length_per_unit_m) + positive(geometry.core_tape_length_per_unit_m);
-  const tapeCostPerUnitRial = tapeLengthPerUnitM * positive(tape?.current_cost_rial);
+  // Tape item pricing is unit-aware (engine 1.4.1): a «متر» item is priced per
+  // meter directly; ANY other unit (عدد/roll/…) holds the price of ONE roll of
+  // `mylar_tape_roll_length_m` meters (default 66), so the per-meter price is
+  // item price ÷ roll length. Using the raw item price as a meter price used
+  // to overstate tape cost up to 66x on roll-priced items.
+  const tapeUnitRaw = String(tape?.unit || '').trim().toLowerCase();
+  const tapeIsMeter = ['متر', 'm', 'meter', 'meters'].includes(tapeUnitRaw);
+  const tapeRollLengthM = positive(settings.mylar_tape_roll_length_m, 66);
+  const tapeItemPriceRial = positive(tape?.current_cost_rial);
+  const tapePricePerMeterRial = tapeIsMeter ? tapeItemPriceRial : (tapeRollLengthM > 0 ? tapeItemPriceRial / tapeRollLengthM : 0);
+  const tapePriceBasis = tapeIsMeter ? 'per_meter' : 'per_roll';
+  const tapeCostPerUnitRial = tapeLengthPerUnitM * tapePricePerMeterRial;
   const tapeCostRial = tapeCostPerUnitRial;
   const directCostRial = directCostBeforeMaterials + tapeCostRial;
   const overheadPercent = positive(settings.overhead_percent);
@@ -429,6 +440,11 @@ export function calculateTransformerQuote(input = {}) {
       tin_price_per_g_rial: round(tinPricePerG, 6),
       tape_length_per_unit_m: round(tapeLengthPerUnitM, 6),
       tape_cost_rial: round(tapeCostRial),
+      tape_item_unit: tape?.unit || null,
+      tape_price_basis: tape ? tapePriceBasis : null,
+      tape_roll_length_m: tape && !tapeIsMeter ? tapeRollLengthM : null,
+      tape_item_price_rial: round(tapeItemPriceRial, 6),
+      tape_price_per_meter_rial: round(tapePricePerMeterRial, 6),
       winding_minutes: round(windingMinutes),
       assembly_minutes: round(assemblyMinutes),
       labor_minutes: round(laborMinutes),

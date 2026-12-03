@@ -1,4 +1,6 @@
 # Keep the app shell fresh after every deploy so browsers do not reference old hashed chunks.
+/*
+  X-Robots-Tag: noindex, nofollow
 /
   Cache-Control: no-cache, no-store, must-revalidate
 /index.html
