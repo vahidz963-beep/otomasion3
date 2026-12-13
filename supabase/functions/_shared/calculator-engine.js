@@ -411,6 +411,26 @@ export function calculateTransformerQuote(input = {}) {
     requirements.push({ component_role: 'tape', label: tape.model_code || 'چسب/نوار مایلار', warehouse_code: tape.warehouse_code || null, warehouse_item_id: tape.warehouse_item_id, quantity_per_unit: tapeLengthPerUnitM, quantity_total: round(tapeLengthPerUnitM * geometry.quantity, 6), unit: 'متر' });
   }
 
+  // نگاشت انبار می‌تواند دو قطر سیم متفاوت را به «یک قلم انبار واحد» لینک کرده باشد؛
+  // قید یکتایی quote_requirements(quote_id, warehouse_item_id) در این حالت درج دوم را
+  // با 23505 می‌شکست و «ثبت سفارش نهایی» سایت را می‌انداخت (خطای WP_FAILED).
+  // راه‌حل: requirements باید به‌ازای هر قلم انبار فقط یک ردیف داشته باشد؛ مقادیر جمع می‌شوند.
+  const requirementsByItem = new Map();
+  const mergedRequirements = [];
+  for (const requirement of requirements) {
+    const key = asId(requirement.warehouse_item_id);
+    const existing = requirementsByItem.get(key);
+    if (!existing) {
+      const row = { ...requirement };
+      requirementsByItem.set(key, row);
+      mergedRequirements.push(row);
+    } else {
+      existing.quantity_per_unit = round(existing.quantity_per_unit + requirement.quantity_per_unit, 6);
+      existing.quantity_total = round(existing.quantity_total + requirement.quantity_total, 6);
+    }
+  }
+  requirements.length = 0;
+  requirements.push(...mergedRequirements);
 
   const availability = requirements.map((requirement) => {
     let available = 0;
@@ -483,52 +503,273 @@ export function calculateTransformerQuote(input = {}) {
   };
 }
 
-/* Board design estimate — every price knob is formula-configurable (Migration 142
-   exposes them in the automation UI); defaults keep the pre-142 baseline intact. */
-const BOARD_FEATURE_LABELS = { isolation: 'عایق ایمنی', pfc: 'اصلاح ضریب توان (PFC)', digital: 'کنترل دیجیتال', communication: 'ارتباطات و پایش', protection: 'زنجیره حفاظت', emi: 'سازگاری الکترومغناطیسی (EMI)', thermal: 'مدیریت حرارتی' };
-export function calculateBoardEstimate(model = {}, settings = {}, extra = {}) {
-  const lines = [];
-  const base = positive(settings.board_base_design_rial ?? settings.base_design_rial, 300000000);
-  lines.push({ key: 'base', label: 'قیمت پایه طراحی', amount_rial: base });
-  let total = base;
-  const width = Math.max(1, positive(model.width_mm, 100));
-  const height = Math.max(1, positive(model.height_mm, 80));
-  const areaCm2 = width * height / 100;
-  const areaCost = areaCm2 <= 50 ? 0 : areaCm2 <= 100 ? positive(settings.board_area_cost_1_rial, 30000000) : areaCm2 <= 200 ? positive(settings.board_area_cost_2_rial, 70000000) : positive(settings.board_area_cost_3_rial, 120000000);
-  if (areaCost) { lines.push({ key: 'area', label: `اندازه برد (${round(areaCm2, 1)} cm²)`, amount_rial: areaCost }); total += areaCost; }
-  const power = Math.max(1, positive(model.power_w, 100));
-  const powerCost = power <= 100 ? 0 : power <= 300 ? positive(settings.board_power_cost_1_rial, 50000000) : power <= 700 ? positive(settings.board_power_cost_2_rial, 100000000) : positive(settings.board_power_cost_3_rial, 180000000);
-  if (powerCost) { lines.push({ key: 'power', label: `توان ${power} وات`, amount_rial: powerCost }); total += powerCost; }
-  const layersCost = [2, 4, 6, 8].includes(Number(model.layers)) && Number(model.layers) > 2 ? Number(model.layers) * positive(settings.board_extra_layer_rial, 0) : 0;
-  if (layersCost) { lines.push({ key: 'layers', label: `تعداد لایه برد (${Number(model.layers)} لایه)`, amount_rial: layersCost }); total += layersCost; }
-  const complexityCosts = { basic: 0, medium: positive(settings.board_complexity_medium_rial, 80000000), advanced: positive(settings.board_complexity_advanced_rial, 180000000) };
-  const complexityCost = complexityCosts[model.complexity] || 0;
-  if (complexityCost) { lines.push({ key: 'complexity', label: 'پیچیدگی طراحی', amount_rial: complexityCost }); total += complexityCost; }
-  const featureCosts = {
-    isolation: positive(settings.board_feature_isolation_rial, 30000000),
-    pfc: positive(settings.board_feature_pfc_rial, 70000000),
-    digital: positive(settings.board_feature_digital_rial, 80000000),
-    communication: positive(settings.board_feature_communication_rial, 50000000),
-    protection: positive(settings.board_feature_protection_rial, 40000000),
-    emi: positive(settings.board_feature_emi_rial, 50000000),
-    thermal: positive(settings.board_feature_thermal_rial, 40000000),
+/* ============================================================================
+   Board (power-supply) design calculator — ورژن ۲ موتور برد
+   فرمول: ساعت مهندسی → بهای طراحی × ضریب ارزش → قیمت طراحی + قیمت هر عدد
+   همهٔ اعداد از config فرمول (کلیدهای board_*) خوانده می‌شوند.
+   ========================================================================== */
+export const BOARD_FEATURES = {
+  pfc:       { label: 'اصلاح ضریب توان (PFC)', hours: 16, components: 25 },
+  sync:      { label: 'یکسوسازی سنکرون', hours: 10, components: 12 },
+  digital:   { label: 'کنترل دیجیتال / میکروکنترلر', hours: 24, components: 18 },
+  comm:      { label: 'ارتباطی (RS485/CAN/Modbus/BLE)', hours: 18, components: 14 },
+  protect:   { label: 'حفاظت‌ها (OVP/OCP/OTP/SCP)', hours: 8, components: 10 },
+  input_ovp: { label: 'حفاظت ولتاژ ورودی', hours: 6, components: 8 },
+  emi:       { label: 'فیلتر EMI', hours: 12, components: 12 },
+  thermal:   { label: 'طراحی حرارتی (هیت‌سینک/فن)', hours: 10, components: 8 },
+  cc_ctrl:   { label: 'کنترل جریان خروجی (CC)', hours: 10, components: 8 },
+  lownoise:  { label: 'دقت بالا در نویز و ریپل خروجی', hours: 14, components: 14 },
+  adj_vout:  { label: 'ولتاژ خروجی قابل تنظیم', hours: 8, components: 8 },
+  multi_out: { label: 'چند خروجی (۲ و بیشتر)', hours: 10, components: 12 },
+  battery:   { label: 'شارژر باتری (CC-CV)', hours: 14, components: 16 },
+  display:   { label: 'نمایشگر / رابط کاربری', hours: 8, components: 10 },
+};
+/* کلیدهای قدیمی فرم سایت که هنوز ممکن است ارسال شوند */
+const BOARD_FEATURE_ALIASES = { isolation: 'emi', communication: 'comm', protection: 'protect' };
+const BOARD_QTY_TIERS = [[1, 1], [10, 0.96], [50, 0.9], [200, 0.84], [1000, 0.78]];
+const BOARD_LAYER_FACTORS = { 2: 1, 4: 1.6, 6: 2.1, 8: 2.6 };
+
+function num(value, fallback = 0) { return Number.isFinite(Number(value)) ? Number(value) : fallback; }
+function pos(value, fallback = 0) { return Math.max(0, num(value, fallback)); }
+
+function boardQtyFactor(quantity, settings) {
+  const tiers = Array.isArray(settings.board_qty_tiers) && settings.board_qty_tiers.length
+    ? settings.board_qty_tiers.map((row) => [num(row.min, 1), num(row.factor, 1)])
+    : BOARD_QTY_TIERS;
+  let factor = 1;
+  tiers.slice().sort((a, b) => a[0] - b[0]).forEach(([min, f]) => { if (quantity >= min) factor = f; });
+  return factor;
+}
+
+/* خروجی‌های مشتری → مدل نرمال‌شده (ولتاژ/جریان/ایزولاسیون) */
+export function normalizeBoardOutputs(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const outputs = list.slice(0, 6).map((row, index) => {
+    const item = row && typeof row === 'object' ? row : {};
+    return {
+      index: index + 1,
+      voltage_v: pos(item.voltage_v, 0),
+      current_a: pos(item.current_a, 0),
+      isolated: item.isolated === true || item.isolated === 'true' || item.isolated === 1 || item.isolated === '1',
+    };
+  }).filter((row) => row.voltage_v > 0 && row.current_a > 0);
+  if (outputs.length) return outputs;
+  return [{ index: 1, voltage_v: 0, current_a: 0, isolated: false }];
+}
+
+/* هندسهٔ نقشهٔ ابعادی — همان چیزی که سایت و PDF رسم می‌کنند */
+export function buildBoardGeometry(model, settings = {}) {
+  const outputs = normalizeBoardOutputs(model.outputs);
+  const width = pos(model.width_mm, 0);
+  const height = pos(model.height_mm, 0);
+  const power = Math.max(1, pos(model.power_w, 0) || outputs.reduce((sum, o) => sum + o.voltage_v * o.current_a, 0));
+  const isolated = model.input_isolated === true || outputs.every((o) => o.isolated);
+  const pfc = (Array.isArray(model.features) ? model.features : []).includes('pfc');
+  let areaCm2 = width && height ? (width * height) / 100 : 0;
+  let estimated = false;
+  if (!areaCm2) {
+    const a = isolated ? num(settings.board_area_iso_a, 10) : num(settings.board_area_noniso_a, 7);
+    const b = isolated ? num(settings.board_area_iso_b, 4.2) : num(settings.board_area_noniso_b, 3.2);
+    const exp = num(settings.board_area_power_exponent, 0.62);
+    areaCm2 = a + b * Math.pow(power, exp);
+    if (model.input_type !== 'ac') areaCm2 *= num(settings.board_area_dc_factor, 0.92);
+    if (pfc) areaCm2 *= num(settings.board_area_pfc_factor, 1.15);
+    areaCm2 *= 1 + num(settings.board_area_per_output, 0.08) * (outputs.length - 1);
+    estimated = true;
+  }
+  const mm2 = areaCm2 * 100;
+  const ratio = 1.6;
+  const finalHeight = estimated ? Math.sqrt(mm2 / ratio) : height;
+  const finalWidth = estimated ? finalHeight * ratio : width;
+  return {
+    width_mm: round(finalWidth, 1),
+    height_mm: round(finalHeight, 1),
+    area_cm2: round(areaCm2, 1),
+    estimated,
+    max_component_height_mm: round(pos(model.max_component_height_mm, 0), 1),
+    shape: model.board_shape === 'square' ? 'square' : 'rect',
+    mounting_holes: 4,
+    isolated,
+    outputs: outputs.length,
+    blocks: [
+      { key: 'input', label: model.input_type === 'ac' ? 'ورودی AC' : 'ورودی DC', side: 'left', share: 0.22 },
+      { key: 'transformer', label: 'ترانس / ایزولاسیون', side: 'center', share: 0.2, visible: isolated },
+      { key: 'switch', label: 'سوئیچینگ', side: 'center', share: 0.28 },
+      { key: 'outputs', label: `خروجی ×${outputs.length}`, side: 'right', share: 0.3 },
+    ],
   };
-  [...new Set(Array.isArray(model.features) ? model.features : [])].forEach((feature) => { const amount = featureCosts[feature] || 0; if (amount) { lines.push({ key: feature, label: BOARD_FEATURE_LABELS[feature] || feature, amount_rial: amount }); total += amount; } });
-  const quantity = Math.max(1, Math.trunc(positive(extra.quantity, 1)));
-  const profitPercent = Math.max(0, positive(settings.board_profit_percent, 30));
-  const rounding = Math.max(1000, positive(settings.board_price_rounding_rial, 10000));
-  const unitSaleRial = roundTo(total * (1 + profitPercent / 100), rounding);
+}
+
+export function calculateBoardEstimate(model = {}, settings = {}, extra = {}) {
+  const warnings = [];
+  const outputs = normalizeBoardOutputs(model.outputs);
+  const nOutputs = Math.max(1, outputs.length);
+  const outputPower = outputs.reduce((sum, o) => sum + o.voltage_v * o.current_a, 0);
+  const declaredPower = pos(model.power_w, 0);
+  const power = Math.max(1, declaredPower || outputPower || 100);
+  const inputType = model.input_type === 'dc' ? 'dc' : 'ac';
+  const inputVoltage = pos(model.input_voltage_v, 0);
+  const isolatedCount = outputs.filter((o) => o.isolated).length;
+  const fullyIsolated = isolatedCount === nOutputs;
+  const inputIsolated = model.input_isolated === true;
+
+  /* ---- راندمان و جریان ورودی ---- */
+  const etaTable = settings.board_eta || {};
+  const eta = !fullyIsolated && !inputIsolated
+    ? num(etaTable.non_isolated, 0.92)
+    : power <= 100 ? num(etaTable.isolated_le_100, 0.85) : power <= 300 ? num(etaTable.isolated_le_300, 0.88) : num(etaTable.isolated_gt_300, 0.90);
+  const inputCurrentComputed = inputVoltage > 0 ? outputPower / (eta * inputVoltage) : power / eta / (inputType === 'ac' ? 220 : 24);
+  const declaredInputCurrent = pos(model.input_current_a, 0);
+  const inputCurrent = declaredInputCurrent > 0 ? declaredInputCurrent : inputCurrentComputed;
+  if (declaredInputCurrent > 0 && inputCurrentComputed > 0
+    && Math.abs(declaredInputCurrent - inputCurrentComputed) / inputCurrentComputed > 0.25) {
+    warnings.push(`جریان ورودی واردشده (${round(declaredInputCurrent, 2)}A) با توان و ولتاژ ورودی نمی‌خواند؛ عدد محاسبه‌شده ${round(inputCurrentComputed, 2)}A است.`);
+  }
+  if (outputPower > 0 && declaredPower > 0 && Math.abs(outputPower - declaredPower) / declaredPower > 0.15) {
+    warnings.push(`جمع توان خروجی‌ها (${round(outputPower, 1)}W) با توان مبدل (${round(declaredPower, 1)}W) اختلاف بیش از ۱۵٪ دارد.`);
+  }
+
+  /* ---- ترتیب‌بندی: کاتالوگ خروجی و ویژگی‌ها ---- */
+  const features = [...new Set((Array.isArray(model.features) ? model.features : [])
+    .map((item) => BOARD_FEATURE_ALIASES[String(item)] || String(item))
+    .filter((item) => BOARD_FEATURES[item]))];
+  if (nOutputs >= 2 && !features.includes('multi_out')) features.push('multi_out');
+
+  /* ---- هندسه ---- */
+  const geometry = buildBoardGeometry({ ...model, outputs, power_w: power }, settings);
+  const areaCm2 = geometry.area_cm2;
+
+  /* ---- ساعت مهندسی ---- */
+  const topoFactor = !fullyIsolated && !inputIsolated
+    ? num(settings.board_topo_non_isolated, 0.8)
+    : power <= 150 ? num(settings.board_topo_isolated_small, 1) : power <= 400 ? num(settings.board_topo_isolated_medium, 1.2) : num(settings.board_topo_isolated_large, 1.35);
+  const hoursPower = Math.min(num(settings.board_power_hours_max, 90), (num(settings.board_power_hours_base, 6) + num(settings.board_power_hours_per_watt, 0.05) * power) * topoFactor);
+  const hoursInput = (inputType === 'ac' ? num(settings.board_input_hours_ac, 14) : num(settings.board_input_hours_dc, 2))
+    + (model.wide_input === true ? num(settings.board_input_hours_wide, 4) : 0);
+  const hoursOutputs = num(settings.board_output_hours_per_extra, 6) * (nOutputs - 1)
+    + num(settings.board_output_hours_per_isolated, 6) * isolatedCount
+    + num(settings.board_output_hours_high_current, 4) * outputs.filter((o) => o.current_a > num(settings.board_high_current_a, 10)).length;
+  const layerFactor = (settings.board_layer_factors && num(settings.board_layer_factors[String(model.layers)], 0)) || BOARD_LAYER_FACTORS[Number(model.layers)] || 1.6;
+  const hoursLayout = (areaCm2 / num(settings.board_layout_area_divisor, 50)) * num(settings.board_layout_multiplier, 4) * layerFactor;
+  const featureHoursConfig = settings.board_feature_hours || {};
+  const hoursFeatures = features.reduce((sum, key) => sum + num(featureHoursConfig[key], BOARD_FEATURES[key].hours), 0);
+  const hoursCore = num(settings.board_base_hours, 12) + hoursPower + hoursInput + hoursOutputs + hoursLayout + hoursFeatures;
+  const validationFactor = num(settings.board_validation_factor, 1.3);
+  const riskFactor = num(settings.board_risk_factor, 1.15);
+  const hoursTotal = hoursCore * validationFactor * riskFactor;
+
+  /* ---- بهای طراحی (NRE) ---- */
+  const rateHour = pos(settings.board_rate_hour_rial, 3500000);
+  const nreRial = hoursTotal * rateHour;
+  const fixtureRial = pos(settings.board_fixture_base_rial, 30000000) + pos(settings.board_fixture_per_output_rial, 4000000) * nOutputs;
+  const bomRial = (pos(settings.board_bom_fixed_rial, 3000000) + pos(settings.board_bom_per_watt_rial, 120000) * power)
+    * (fullyIsolated || inputIsolated ? 1 : num(settings.board_bom_non_isolated_factor, 0.85))
+    * (1 + num(settings.board_bom_per_output, 0.12) * (nOutputs - 1));
+  const featureComponents = features.reduce((sum, key) => sum + num((settings.board_feature_components || {})[key], BOARD_FEATURES[key].components), 0);
+  const components = pos(settings.board_components_base, 30) + num(settings.board_components_per_watt, 0.18) * power
+    + num(settings.board_components_per_output, 12) * (nOutputs - 1) + featureComponents;
+  const assemblyRial = pos(settings.board_assembly_fixed_rial, 4000000) + pos(settings.board_assembly_per_component_rial, 60000) * components;
+  const samplesCount = Math.max(0, num(settings.board_samples_count, 3));
+  const samplesRial = samplesCount * (bomRial * num(settings.board_sample_bom_multiplier, 1.15) + assemblyRial);
+  const rawDesignCost = nreRial + fixtureRial + samplesRial;
+
+  const designProfit = num(settings.board_profit_percent, 30);
+  const valueFactor = Math.max(1, num(settings.board_value_factor, 6));
+  const lightFactor = Math.max(0.1, num(settings.board_light_design_factor, 4));
+  const fullDataMultiplier = Math.max(1, num(settings.board_full_data_multiplier, 1.5));
+  const designRounding = Math.max(1000, num(settings.board_price_rounding_rial, 10000000));
+  const delivery = model.delivery === 'full_data' ? 'full_data' : 'standard';
+  const designCost = rawDesignCost * valueFactor;
+  const designPriceStandard = roundTo(designCost * (1 + designProfit / 100), designRounding);
+  const designPrice = delivery === 'full_data' ? roundTo(designPriceStandard * fullDataMultiplier, designRounding) : designPriceStandard;
+  const designPriceLight = roundTo(rawDesignCost * lightFactor * (1 + designProfit / 100), designRounding);
+
+  /* ---- قیمت هر عدد ---- */
+  const quantity = Math.max(1, Math.min(9999, Math.trunc(pos(extra.quantity, 1) || 1)));
+  const qtyFactor = boardQtyFactor(quantity, settings);
+  const unitCost = (bomRial + assemblyRial) * qtyFactor;
+  const unitRounding = Math.max(1000, num(settings.board_unit_rounding_rial, 500000));
+  const unitSale = roundTo(unitCost * (1 + num(settings.board_prod_profit_percent, designProfit) / 100), unitRounding);
+  const productionTotal = unitSale * quantity;
+  const totalSale = designPrice + productionTotal;
+
+  const lines = [
+    { key: 'design', label: delivery === 'full_data' ? 'طراحی برد + تحویل کامل دیتا و دایاگرام' : 'طراحی برد (NRE)', amount_rial: designPrice, kind: 'design' },
+    { key: 'production', label: `ساخت ${quantity} عدد برد`, amount_rial: productionTotal, kind: 'production' },
+  ];
+
   return {
     valid: true,
     engine_version: CALCULATOR_ENGINE_VERSION,
-    area_cm2: round(areaCm2, 2),
+    calculator_type: 'board',
+    delivery,
+    power: {
+      output_power_w: round(outputPower, 2),
+      declared_power_w: round(power, 2),
+      eta: round(eta, 3),
+      input_type: inputType,
+      input_voltage_v: round(inputVoltage, 2),
+      input_current_a: round(inputCurrent, 2),
+      input_current_computed_a: round(inputCurrentComputed, 2),
+      input_current_source: declaredInputCurrent > 0 ? 'customer' : 'computed',
+      input_isolated: inputIsolated,
+      fully_isolated: fullyIsolated,
+      isolated_outputs: isolatedCount,
+      outputs: outputs.map((o) => ({ ...o, power_w: round(o.voltage_v * o.current_a, 2) })),
+      outputs_count: nOutputs,
+    },
+    hours: {
+      base: num(settings.board_base_hours, 12),
+      power: round(hoursPower, 2),
+      input: round(hoursInput, 2),
+      outputs: round(hoursOutputs, 2),
+      layout: round(hoursLayout, 2),
+      features: round(hoursFeatures, 2),
+      core: round(hoursCore, 2),
+      total: round(hoursTotal, 2),
+      rate_hour_rial: rateHour,
+    },
+    features: features.map((key) => ({ key, label: BOARD_FEATURES[key].label, hours: num(featureHoursConfig[key], BOARD_FEATURES[key].hours) })),
+    layers: [2, 4, 6, 8].includes(Number(model.layers)) ? Number(model.layers) : 2,
+    layer_factor: layerFactor,
+    design: {
+      nre_rial: round(nreRial),
+      fixture_rial: round(fixtureRial),
+      samples_rial: round(samplesRial),
+      samples_count: samplesCount,
+      raw_cost_rial: round(rawDesignCost),
+      value_factor: valueFactor,
+      light_factor: lightFactor,
+      full_data_multiplier: fullDataMultiplier,
+      cost_rial: round(designCost),
+      price_standard_rial: designPriceStandard,
+      price_light_rial: designPriceLight,
+      price_rial: designPrice,
+      profit_percent: designProfit,
+      rounding_rial: designRounding,
+    },
+    unit: {
+      bom_rial: round(bomRial),
+      assembly_rial: round(assemblyRial),
+      components: round(components, 0),
+      qty_factor: qtyFactor,
+      cost_rial: round(unitCost),
+      sale_rial: unitSale,
+      rounding_rial: unitRounding,
+      profit_percent: num(settings.board_prod_profit_percent, designProfit),
+    },
+    geometry,
     lines,
-    total_rial: total,
+    total_rial: totalSale,
     sale: {
       quantity,
-      profit_percent: profitPercent,
-      unit_sale_rial: unitSaleRial,
-      total_sale_rial: unitSaleRial * quantity,
+      qty_factor: qtyFactor,
+      design_sale_rial: designPrice,
+      unit_sale_rial: unitSale,
+      production_total_rial: productionTotal,
+      total_sale_rial: totalSale,
+      profit_percent: designProfit,
     },
+    warnings,
   };
 }

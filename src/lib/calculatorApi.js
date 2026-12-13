@@ -98,6 +98,14 @@ export async function publishTransformerFormula(versionCode, config, calibration
   return rpc('fn_calculator_publish_transformer_formula', { p_version_code: versionCode, p_config: config, p_calibration_notes: calibrationNotes }, 'انتشار نسخه فرمول ناموفق بود');
 }
 
+export async function publishBoardFormula(versionCode, config, calibrationNotes = '') {
+  return rpc('fn_calculator_publish_board_formula', { p_version_code: versionCode, p_config: config, p_calibration_notes: calibrationNotes }, 'انتشار نسخه فرمول برد ناموفق بود');
+}
+
+export async function listBoardQuotes(limit = 200) {
+  return rpc('fn_calculator_list_board_quotes', { p_limit: limit }, 'دریافت سفارش‌های برد ناموفق بود');
+}
+
 export async function setCalculatorPublicFlag(enabled, calibrated) {
   return rpc('fn_calculator_set_public_flag', { p_enabled: enabled, p_calibrated: calibrated }, 'تغییر وضعیت انتشار ناموفق بود');
 }

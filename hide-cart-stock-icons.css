@@ -1,0 +1,51 @@
+/* ============================================================
+   آریامن — حذف آیکون/متن وضعیت موجودی در سبد و تسویه
+   این بلوک را در «انتهای» کادر CSS اضافی بچسبانید (کد قبلی را پاک نکنید)
+   ============================================================ */
+
+/* ۱) هر آیکونی داخل ستون نام محصول در سبد (SVG / i / em / آیکون قالب) */
+.woocommerce-cart table.cart td.product-name svg,
+.woocommerce-cart table.cart td.product-name i,
+.woocommerce-cart table.cart td.product-name em,
+.woocommerce-cart table.cart td.product-name .svg-icon,
+.woocommerce-cart table.cart td.product-name img,
+.woocommerce-checkout table.shop_table td.product-name svg,
+.woocommerce-checkout table.shop_table td.product-name i,
+.woocommerce-checkout table.shop_table td.product-name em,
+.woocommerce-checkout table.shop_table td.product-name .svg-icon {
+  display: none !important;
+}
+
+/* ۲) برچسب/متن وضعیت موجودی */
+.woocommerce-cart table.cart td.product-name [class*="stock"],
+.woocommerce-cart table.cart td.product-name [class*="avail"],
+.woocommerce-cart table.cart td.product-name [class*="in-stock"],
+.woocommerce-cart table.cart td.product-name [class*="out-of-stock"],
+.woocommerce-checkout table.shop_table td.product-name [class*="stock"],
+.woocommerce-checkout table.shop_table td.product-name [class*="avail"],
+.woocommerce-cart .product-stock,
+.woocommerce-cart .product-stock-status,
+.woocommerce-cart .stock-status,
+.woocommerce-cart .wd-stock,
+.woocommerce-cart .wd-stock-status,
+.woocommerce-cart .wd-product-stock,
+.woocommerce-checkout .product-stock,
+.woocommerce-checkout .product-stock-status,
+.woocommerce-checkout .stock-status {
+  display: none !important;
+}
+
+/* ۳) سبد/تسویهٔ بلوکی ووکامرس */
+.wc-block-cart-items [class*="stock"],
+.wc-block-cart-items [class*="avail"],
+.wc-block-checkout [class*="stock"],
+.wc-block-checkout [class*="avail"] {
+  display: none !important;
+}
+
+/* ۴) کد محاسبهٔ آریامن (اگر خواستید کوچک‌تر یا پنهان شود) */
+.aryaman-quote-code {
+  display: block;
+  font-size: 12px;
+  color: #64748b;
+}

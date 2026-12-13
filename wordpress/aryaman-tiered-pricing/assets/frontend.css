@@ -1,0 +1,25 @@
+.atp-block{background:#fff;border:1px solid #d8e1e5;border-radius:14px;padding:14px 16px;margin:16px 0;direction:rtl}
+.atp-heading{font-weight:900;color:#10243d;margin-bottom:10px;font-size:14px}
+.atp-table{width:100%;border-collapse:collapse;font-size:13px}
+.atp-table th{background:#f5f8fa;color:#315c70;padding:9px 10px;text-align:right;font-weight:900;border:1px solid #e4ecef}
+.atp-table td{padding:9px 10px;border:1px solid #e4ecef;text-align:right}
+.atp-table tr.atp-row{cursor:pointer;transition:background .15s}
+.atp-table tr.atp-row:hover{background:#fffaf5}
+.atp-table tr.atp-row.selected{background:#fff3e2;box-shadow:inset 3px 0 0 #a8672e}
+.atp-table tr.atp-row.selected .atp-unit-price{color:#a8672e;font-weight:900}
+.atp-unit-price{font-weight:700;white-space:nowrap}
+/* 1.0.3: قیمت کل بزرگ و واضح، قیمت هر واحد ریز زیر آن */
+.atp-preview{display:flex;flex-direction:column;gap:4px;margin-top:12px;padding:12px 14px;background:#f3f9fb;border:1px solid #d4e3ea;border-radius:12px;color:#315c70}
+.atp-preview .atp-preview-label{font-size:13px;font-weight:700}
+.atp-preview b{color:#10243d}
+.atp-preview-total-line{display:flex;align-items:baseline;gap:8px}
+.atp-preview-total-line .atp-preview-label{font-size:15px;font-weight:900}
+.atp-preview-total{font-size:22px;font-weight:900;color:#a8672e;letter-spacing:.2px}
+.atp-preview-unit-line{display:flex;align-items:baseline;gap:6px}
+.atp-preview-unit-line .atp-preview-label{font-size:11.5px;color:#667985}
+.atp-preview-unit{font-size:13px;font-weight:700}
+.atp-editor-note{padding:12px;background:#f8fafb;border:1px dashed #d8e1e5;border-radius:10px;color:#5b6670;font-size:12px}
+.atp-settings-wrap .atp-tiers-table input[type=number]{width:120px}
+.atp-settings-wrap .atp-tiers-table input[type=text]{width:90px}
+.atp-metabox-tiers input[type=number]{width:90px}
+.atp-metabox-tiers input[type=text]{width:70px}

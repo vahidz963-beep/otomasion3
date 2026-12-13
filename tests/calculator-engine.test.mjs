@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { calculateTransformerGeometry, calculateTransformerQuote, CALCULATOR_ENGINE_VERSION } from '../supabase/functions/_shared/calculator-engine.js';
+import { calculateTransformerGeometry, calculateTransformerQuote, calculateBoardEstimate, CALCULATOR_ENGINE_VERSION } from '../supabase/functions/_shared/calculator-engine.js';
 import { buildPinDiagramSvg, buildWindowFillSvg, countWindingBands } from '../src/modules/calculator/calculatorVisuals.js';
 import { shouldPersistTransformerAction, transformerActionPolicy } from '../supabase/functions/_shared/calculator-policy.js';
 import { buildTransformerReportHtml } from '../src/modules/calculator/calculatorReports.js';
@@ -482,28 +482,68 @@ assert.match(reportJs, /دانلود PDF \(ذخیره فایل\)/, 'preview tool
 assert.doesNotMatch(reportJs, /window\.onload/, 'no auto-print on any report');
 assert.match(pluginJs, /data-aryaman-board/);
 assert.match(pluginJs, /boardQuoteUrl/);
+assert.match(pluginJs, /data-board-out-row/);
+assert.match(pluginJs, /data-board-fulldata/);
+assert.match(pluginJs, /boardSvg/);
 assert.match(pluginJs, /AryDiagramFill/);
 assert.match(pluginJs, /AryDiagramPin/);
 assert.match(plugin, /aryaman_board_calculator/);
 assert.match(plugin, /public_board_preview/);
 assert.match(plugin, /public_board_confirm/);
 assert.match(plugin, /sanitize_board_payload/);
+assert.match(plugin, /max_component_height_mm/);
+assert.match(plugin, /'delivery'/);
 assert.doesNotMatch(pluginJs, /data-wire-stock/);
 
-// board engine: baseline defaults (pre-142 knobs) + configurable override + sale pricing
+// board engine v2: ساعت مهندسی → ضریب ارزش طراحی → قیمت طراحی + قیمت هر عدد
 const engineSrc = fs.readFileSync(path.join(root, 'supabase/functions/_shared/calculator-engine.js'), 'utf8');
-assert.match(engineSrc, /board_base_design_rial/);
-assert.match(engineSrc, /board_profit_percent/);
-assert.match(engineSrc, /BOARD_FEATURE_LABELS/);
-const { calculateBoardEstimate } = await import('./../supabase/functions/_shared/calculator-engine.js');
-const boardBase = calculateBoardEstimate({ width_mm: 100, height_mm: 80, power_w: 100, complexity: 'basic', layers: 2, features: [] }, {});
-assert.ok(boardBase.valid);
-assert.strictEqual(boardBase.total_rial, 330000000, 'board baseline (80cm2 tier + base) matches the pre-142 estimate');
-assert.strictEqual(boardBase.sale.unit_sale_rial, 429000000, 'board sale applies 30% profit and 10000 rounding');
-const boardBig = calculateBoardEstimate({ width_mm: 160, height_mm: 140, power_w: 500, complexity: 'advanced', layers: 4, features: ['pfc', 'digital'] }, { board_base_design_rial: 200000000, board_area_cost_2_rial: 80000000, board_power_cost_2_rial: 90000000, board_complexity_advanced_rial: 150000000, board_extra_layer_rial: 10000000, board_feature_pfc_rial: 60000000, board_feature_digital_rial: 90000000, board_profit_percent: 25, board_price_rounding_rial: 50000 });
-// cost: 200M base + 120M area (224cm2 -> top tier) + 90M power + 40M layers(4*10M) + 150M advanced + 60M + 90M = 750M → sale round(x1.25 /50000) = 937.5M
-assert.strictEqual(boardBig.total_rial, 750000000, 'board knobs fully control the cost lines');
-assert.strictEqual(boardBig.sale.unit_sale_rial, 937500000, 'board sale uses configured profit and rounding');
+assert.match(engineSrc, /board_value_factor/);
+assert.match(engineSrc, /board_full_data_multiplier/);
+assert.ok(!/board_base_design_rial/.test(engineSrc), 'legacy flat base price removed from the engine');
+
+const boardSmall = calculateBoardEstimate({
+  power_w: 50, input_type: 'dc', input_voltage_v: 24, input_isolated: false,
+  outputs: [{ voltage_v: 5, current_a: 10, isolated: false }], layers: 2, features: ['protect'],
+}, {}, { quantity: 10 });
+assert.ok(boardSmall.valid);
+assert.ok(boardSmall.hours.total > 40 && boardSmall.hours.total < 55, '50W non-isolated ≈ 48 engineering hours');
+assert.ok(boardSmall.design.price_rial > 1800000000 && boardSmall.design.price_rial < 2100000000, 'design price ≈ 193M toman (value factor 6)');
+assert.strictEqual(boardSmall.unit.sale_rial, 18000000, 'unit price = (BOM+assembly) × qty tier × 1.30 rounded to 500k');
+assert.strictEqual(boardSmall.sale.total_sale_rial, boardSmall.design.price_rial + boardSmall.sale.production_total_rial, 'project total = design + production');
+assert.strictEqual(boardSmall.power.input_current_source, 'computed', 'input current auto-computed when customer leaves it empty');
+assert.ok(boardSmall.geometry.estimated, 'geometry estimated when customer gives no dimensions');
+
+const boardFullData = calculateBoardEstimate({
+  power_w: 50, input_type: 'dc', input_voltage_v: 24, delivery: 'full_data',
+  outputs: [{ voltage_v: 5, current_a: 10 }], layers: 2, features: ['protect'],
+}, {}, { quantity: 10 });
+assert.strictEqual(boardFullData.design.price_rial, Math.round(boardSmall.design.price_rial * 1.5 / 10000000) * 10000000, 'full data delivery multiplies design price ×1.5');
+
+const boardMulti = calculateBoardEstimate({
+  power_w: 300, input_type: 'ac', input_voltage_v: 220, width_mm: 120, height_mm: 80, max_component_height_mm: 40,
+  outputs: [{ voltage_v: 12, current_a: 10, isolated: true }, { voltage_v: 5, current_a: 2, isolated: true }],
+  layers: 4, features: ['pfc', 'protect', 'input_ovp', 'emi'],
+}, {}, { quantity: 5 });
+assert.strictEqual(boardMulti.power.outputs_count, 2);
+assert.strictEqual(boardMulti.power.fully_isolated, true);
+assert.ok(boardMulti.features.some((item) => item.key === 'multi_out'), 'multi-output feature auto-added for ≥2 outputs');
+assert.strictEqual(boardMulti.geometry.area_cm2, 96, 'customer dimensions win over the estimate');
+assert.strictEqual(boardMulti.geometry.max_component_height_mm, 40);
+assert.ok(boardMulti.hours.outputs >= 12 && boardMulti.hours.outputs <= 20, 'per-output + isolation hours counted (6 per extra output + 6 per isolated output)');
+
+const boardWarn = calculateBoardEstimate({
+  power_w: 100, input_type: 'ac', input_voltage_v: 220, input_current_a: 9,
+  outputs: [{ voltage_v: 12, current_a: 8, isolated: true }], layers: 2, features: [],
+}, {}, { quantity: 1 });
+assert.ok(boardWarn.warnings.length >= 1, 'implausible input current raises a warning');
+assert.strictEqual(boardWarn.power.input_current_source, 'customer');
+
+const boardKnobs = calculateBoardEstimate({
+  power_w: 100, input_type: 'ac', input_voltage_v: 220,
+  outputs: [{ voltage_v: 12, current_a: 8, isolated: true }], layers: 2, features: [],
+}, { board_rate_hour_rial: 7000000, board_value_factor: 2, board_profit_percent: 0, board_price_rounding_rial: 100000 }, { quantity: 1 });
+assert.ok(boardKnobs.design.price_rial > boardSmall.design.price_rial * 0.1, 'formula knobs drive the price');
+assert.ok(/board_area_power_exponent/.test(engineSrc) && /board_qty_tiers/.test(engineSrc), 'area + quantity tier knobs are formula-configurable');
 const boardPublicEdge = fs.readFileSync(path.join(root, 'supabase/functions/calculator-api/index.ts'), 'utf8');
 assert.match(boardPublicEdge, /public_board_preview/);
 assert.match(boardPublicEdge, /public_board_confirm/);
@@ -514,7 +554,26 @@ assert.match(migration142, /board_base_design_rial/);
 assert.match(migration142, /board_profit_percent/);
 assert.match(migration142, /calculator-engine-1\.2\.0/);
 const moduleSrc2 = fs.readFileSync(path.join(root, 'src/modules/calculator/CalculatorModule.jsx'), 'utf8');
-assert.match(moduleSrc2, /board_base_design_rial/, 'automation formula modal exposes board pricing knobs');
+assert.match(moduleSrc2, /board_rate_hour_rial/, 'automation formula modal exposes the new board knobs');
+assert.match(moduleSrc2, /board_value_factor/);
+assert.match(moduleSrc2, /board_full_data_multiplier/);
 assert.match(moduleSrc2, /board_profit_percent/);
+assert.ok(!/board_base_design_rial/.test(moduleSrc2), 'legacy flat board tiers removed from the UI');
+const migration167 = fs.readFileSync(path.join(root, 'supabase/migrations/167_board_calculator_v2.sql'), 'utf8');
+assert.match(migration167, /board_value_factor/);
+assert.match(migration167, /fn_calculator_publish_board_formula/);
+assert.match(migration167, /fn_calculator_list_board_quotes/);
+assert.match(migration167, /calculator-engine-1\.4\.1/);
+
+
+// ---- تب فرمول برد در تنظیمات اتوماسیون + دکمهٔ انتشار مستقل + لیست اختصاصی ----
+assert.match(moduleSrc2, /publishBoardFormula/, 'board formula has its own publish action');
+assert.match(moduleSrc2, /submitBoard/, 'board settings submit handler');
+assert.match(moduleSrc2, /calc-formula-tabs/, 'settings modal split into transformer/board tabs');
+assert.match(moduleSrc2, /listBoardQuotes/, 'board orders list uses the dedicated RPC');
+assert.match(moduleSrc2, /BoardOrdersView/, 'dedicated board orders view exists');
+const apiSrc = fs.readFileSync(path.join(root, 'src/lib/calculatorApi.js'), 'utf8');
+assert.match(apiSrc, /fn_calculator_publish_board_formula/);
+assert.match(apiSrc, /fn_calculator_list_board_quotes/);
 
 console.log('calculator-engine.test.mjs: PASS');

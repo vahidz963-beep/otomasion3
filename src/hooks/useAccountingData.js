@@ -28,6 +28,7 @@ const initialState = {
   treasuryAccounts: [],
   paymentLedger: [],
   investments: [],
+  fixedAssets: [],
   payments: [],
   checks: [],
   fiscalYears: [],
@@ -246,6 +247,7 @@ export function useAccountingData() {
       const [
         profitRes,
         investmentRes,
+        fixedAssetsRes,
         itemKardexRes,
         itemLastSalesRes,
         orderCostsRes,
@@ -266,6 +268,11 @@ export function useAccountingData() {
           .limit(50),
         supabase
           .from('v_finance_investment_portfolio')
+          .select('*')
+          .order('acquisition_date', { ascending: false })
+          .limit(200),
+        supabase
+          .from('v_fixed_assets_overview')
           .select('*')
           .order('acquisition_date', { ascending: false })
           .limit(200),
@@ -339,6 +346,7 @@ export function useAccountingData() {
         ...previous,
         profitability: profitRes.error ? previous.profitability : (profitRes.data || []),
         investments: investmentRes.error ? previous.investments : (investmentRes.data || []),
+        fixedAssets: fixedAssetsRes.error ? previous.fixedAssets : (fixedAssetsRes.data || []),
         itemKardex: itemKardexRes.error ? previous.itemKardex : (itemKardexRes.data || []),
         itemLastSales: itemLastSalesRes.error ? previous.itemLastSales : (itemLastSalesRes.data || []),
         orderCosts: orderCostsRes.error ? previous.orderCosts : (orderCostsRes.data || []),

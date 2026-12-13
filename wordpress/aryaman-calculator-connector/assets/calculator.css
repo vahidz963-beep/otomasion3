@@ -206,3 +206,28 @@
   .ary-tech-metrics{grid-template-columns:1fr}
   .ary-category-title h3{font-size:13.5px}
 }
+
+/* ===== محاسبه‌گر برد نسخهٔ ۲ ===== */
+.ary-board-section{border:1px solid #e3e9f1;border-radius:14px;padding:14px 16px;margin-bottom:14px;background:#fff}
+.ary-board-section h3{font-size:15px;color:#1B344F;margin:0 0 12px;padding-right:10px;border-right:4px solid #F2B705}
+.ary-board-swtabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ary-board-swtabs>span{font-size:13px;color:#4a5b70}
+.ary-board-swtabs button{border:1.5px solid #cfdae7;background:#fff;color:#1B344F;border-radius:10px;padding:7px 16px;font-size:13px;cursor:pointer;transition:.15s}
+.ary-board-swtabs button.active{background:#F2B705;border-color:#F2B705;color:#1B344F;font-weight:700;box-shadow:0 2px 8px rgba(242,183,5,.3)}
+.ary-board-outputs{border:1px dashed #cfdae7;border-radius:12px;padding:12px;margin-top:12px;background:#fbfdff}
+.ary-board-outputs-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.ary-board-add-out{border:1.5px solid #1B344F;background:#fff;color:#1B344F;border-radius:9px;padding:6px 14px;font-size:12.5px;cursor:pointer}
+.ary-board-add-out:hover{background:#1B344F;color:#fff}
+.ary-board-out{display:grid;grid-template-columns:30px 1fr 1fr auto 32px;gap:10px;align-items:end;padding:9px 0;border-top:1px dashed #e3e9f1}
+.ary-board-out:first-child{border-top:none}
+.ary-board-out label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#4a5b70}
+.ary-board-out-index{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:#1B344F;color:#fff;font-size:11.5px;margin-bottom:5px}
+.ary-board-out-remove{border:1px solid #e7c9c7;background:#fff;color:#a5453f;border-radius:8px;height:32px;font-size:16px;line-height:1;cursor:pointer}
+.ary-board-features{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.ary-board-specs{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin:12px 0}
+.ary-board-specs div{background:#f6f9fc;border:1px solid #e3e9f1;border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}
+.ary-board-specs small{color:#6b7c8f;font-size:11.5px}
+.ary-board-specs b{color:#1B344F;font-size:13px}
+.ary-board-svg{display:block;max-width:420px;width:100%;margin:10px auto;background:#fff;border:1px solid #e3e9f1;border-radius:12px;padding:8px}
+.ary-board-warn{background:#fff8e1;border-right:4px solid #F2B705;border-radius:8px;padding:8px 12px;font-size:12.5px;color:#7a5f00;margin:6px 0}
+@media(max-width:680px){.ary-board-out{grid-template-columns:24px 1fr 1fr;row-gap:6px}.ary-board-out-remove{grid-column:3;justify-self:end}}

@@ -5,6 +5,8 @@
     quoteUrl: '/wp-json/aryaman-calculator/v1/quote',
     confirmUrl: '/wp-json/aryaman-calculator/v1/confirm',
     cartUrl: '/wp-json/aryaman-calculator/v1/cart',
+    cartAddBase: '/',
+    cartAddNonce: '',
     boardQuoteUrl: '/wp-json/aryaman-calculator/v1/board-quote',
     boardConfirmUrl: '/wp-json/aryaman-calculator/v1/board-confirm',
     nonce: '',
@@ -13,6 +15,7 @@
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const numberFa = (value, digits = 0) => Number(value || 0).toLocaleString('fa-IR', { maximumFractionDigits: digits });
   const toman = (rial) => `${numberFa(Math.round(Number(rial || 0) / 10))} تومان`;
+  const toFaDigits = (value) => String(value ?? '').replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
 
   async function request(url, options = {}) {
     const response = await fetch(url, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
@@ -20,6 +23,17 @@
     if (!response.ok) { const err = new Error(body.message || body.error || 'ارتباط با مرکز محاسبه ناموفق بود.'); err.status = response.status; err.body = body; throw err; }
     return body;
   }
+
+  /*
+   * 1.9.5 (گزینهٔ A): افزودن به سبد از مسیر استاندارد ووکامرس.
+   * یک ریدایرکت کامل صفحه انجام می‌شود تا ووکامرس نشست/کوکی را بسازد و ردیف
+   * جدید در سبد باقی بماند. هیچ صف یا درخواست REST برای سبد استفاده نمی‌شود.
+   */
+  const addToCartUrl = (quoteId) => {
+    const base = config.cartAddBase || '/';
+    const nonce = config.cartAddNonce || '';
+    return `${base}${base.includes('?') ? '&' : '?'}aryaman_quote=${encodeURIComponent(quoteId)}&_wpnonce=${encodeURIComponent(nonce)}`;
+  };
 
   let lastQuoteData = null;
 
@@ -279,15 +293,15 @@
           try {
             const confirmed = await request(config.confirmUrl, { method: 'POST', body: JSON.stringify({ payload: pendingPayload }) });
             const zone = resultHost.querySelector('.ary-confirm-zone');
-            zone.innerHTML = `<div class="ary-confirmed"><b>درخواست با موفقیت ثبت شد</b><span>کد پیگیری: ${esc(confirmed.quote_code)}</span></div><button type="button" class="ary-pdf" data-print-report>دریافت خروجی PDF مشتری</button><button type="button" class="ary-cart-btn" data-add-cart>افزودن سفارش به سبد خرید</button>`;
+            zone.innerHTML = `<div class="ary-confirmed"><b>درخواست با موفقیت ثبت شد</b><span>کد پیگیری: ${esc(confirmed.quote_code)}</span></div><button type="button" class="ary-pdf" data-print-report>دریافت خروجی PDF مشتری</button><button type="button" class="ary-cart-btn" data-add-cart>افزودن سفارش به سبد خرید</button><p class="ary-pending" data-pending-note hidden></p>`;
             zone.querySelector('[data-print-report]').addEventListener('click', () => printCustomerReport(lastQuoteData || {}, confirmed.quote_code, pendingPayload, confirmed.ams_code));
             const cartButton = zone.querySelector('[data-add-cart]');
             if (cartButton) cartButton.addEventListener('click', async () => {
               if (!config.woocommerce) { message.innerHTML = '<p class="ary-error">برای پرداخت آنلاین، افزونه WooCommerce باید روی سایت فعال باشد. پس از فعال‌سازی، در تنظیمات افزونه «شناسه محصول» را وارد و ارز فروشگاه را ریال یا تومان بگذارید.</p>'; return; }
               cartButton.disabled = true;
               try {
-                const cart = await request(config.cartUrl, { method: 'POST', headers: { 'X-WP-Nonce': config.nonce }, body: JSON.stringify({ quote_id: confirmed.quote_id }) });
-                window.location.href = cart.cart_url;
+                message.innerHTML = '<p class="ary-ok">در حال افزودن سفارش محاسبه به سبد خرید…</p>';
+                window.location.href = addToCartUrl(confirmed.quote_id);
               } catch (error) { message.innerHTML = `<p class="ary-error">${esc(error.message)}</p>`; cartButton.disabled = false; }
             });
           } catch (error) { showConfirmError(error.message); confirmButton.disabled = false; confirmButton.textContent = 'تأیید نهایی و ثبت درخواست'; }
@@ -305,54 +319,193 @@
     });
   }
 
-  /* ---------- board designer (محاسبه برد) ---------- */
+  /* ---------- board designer v2 (محاسبهٔ هزینهٔ طراحی برد) ---------- */
   const BOARD_FEATURES = [
-    ['isolation', 'عایق ایمنی'], ['pfc', 'اصلاح ضریب توان (PFC)'], ['digital', 'کنترل دیجیتال'],
-    ['communication', 'ارتباطات و پایش'], ['protection', 'زنجیره حفاظت'], ['emi', 'سازگاری الکترومغناطیسی (EMI)'], ['thermal', 'مدیریت حرارتی'],
+    ['pfc', 'اصلاح ضریب توان (PFC)'], ['sync', 'یکسوسازی سنکرون'], ['digital', 'کنترل دیجیتال / میکرو'],
+    ['comm', 'ارتباطی (RS485/CAN/Modbus)'], ['protect', 'حفاظت‌ها (OVP/OCP/OTP/SCP)'], ['input_ovp', 'حفاظت ولتاژ ورودی'],
+    ['emi', 'فیلتر EMI'], ['thermal', 'طراحی حرارتی'], ['cc_ctrl', 'کنترل جریان خروجی (CC)'],
+    ['lownoise', 'دقت بالا در نویز و ریپل'], ['adj_vout', 'ولتاژ خروجی قابل تنظیم'], ['battery', 'شارژر باتری'],
+    ['display', 'نمایشگر / رابط کاربری'],
   ];
+
+  function boardOutputRowHtml(index, row) {
+    return `<div class="ary-board-out" data-board-out-row>
+      <span class="ary-board-out-index">${numberFa(index + 1, 0)}</span>
+      <label>ولتاژ خروجی (V)<input type="number" min="0" step="0.1" data-board-out-v value="${row.voltage_v ?? 12}"></label>
+      <label>جریان خروجی (A)<input type="number" min="0" step="0.1" data-board-out-i value="${row.current_a ?? 5}"></label>
+      <label class="ary-check"><input type="checkbox" data-board-out-iso ${row.isolated ? 'checked' : ''}><span>ایزول کامل</span></label>
+      <button type="button" class="ary-board-out-remove" data-board-out-remove title="حذف خروجی">×</button>
+    </div>`;
+  }
+
+  /* نقشهٔ ابعادی برد — همان خروجی موتور (geometry) */
+  function boardSvg(geometry) {
+    if (!geometry) return '';
+    const w = Number(geometry.width_mm) || 100;
+    const h = Number(geometry.height_mm) || 60;
+    const pad = 22;
+    const scale = Math.min(360 / (w + pad), 240 / (h + pad));
+    const bw = w * scale, bh = h * scale;
+    const hole = 2.2 * scale;
+    const label = geometry.estimated ? 'برآوردی' : 'طبق سفارش';
+    return `<svg class="ary-board-svg" viewBox="0 0 ${bw + pad * 2} ${bh + pad * 2}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="نقشه ابعادی برد">
+      <defs><pattern id="arybg-${Math.round(w)}" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M6 0H0V6" fill="none" stroke="#eef2f7" stroke-width="0.6"/></pattern></defs>
+      <rect x="${pad}" y="${pad}" width="${bw}" height="${bh}" rx="3" fill="#fbfdff" stroke="#1B344F" stroke-width="1.6"/>
+      <rect x="${pad}" y="${pad}" width="${bw}" height="${bh}" rx="3" fill="url(#arybg-${Math.round(w)})"/>
+      <rect x="${pad + bw * 0.06}" y="${pad + bh * 0.08}" width="${bw * 0.3}" height="${bh * 0.34}" fill="#fff" stroke="#94a3b8" stroke-dasharray="3 2"/>
+      <text x="${pad + bw * 0.21}" y="${pad + bh * 0.28}" font-size="9" text-anchor="middle" fill="#475569">ورودی</text>
+      ${geometry.isolated ? `<rect x="${pad + bw * 0.46}" y="${pad + bh * 0.1}" width="${bw * 0.2}" height="${bh * 0.28}" fill="#fff8e1" stroke="#F2B705"/><text x="${pad + bw * 0.56}" y="${pad + bh * 0.7}" font-size="8" text-anchor="middle" fill="#8a6d00">ایزولاسیون</text>` : ''}
+      <rect x="${pad + bw * 0.72}" y="${pad + bh * 0.12}" width="${bw * 0.22}" height="${bh * 0.3}" fill="#fff" stroke="#94a3b8"/>
+      <text x="${pad + bw * 0.83}" y="${pad + bh * 0.85}" font-size="8" text-anchor="middle" fill="#475569">خروجی ×${numberFa(geometry.outputs || 1, 0)}</text>
+      <circle cx="${pad + 4}" cy="${pad + 4}" r="${hole}" fill="none" stroke="#1B344F" stroke-width="0.9"/>
+      <circle cx="${pad + bw - 4}" cy="${pad + 4}" r="${hole}" fill="none" stroke="#1B344F" stroke-width="0.9"/>
+      <circle cx="${pad + 4}" cy="${pad + bh - 4}" r="${hole}" fill="none" stroke="#1B344F" stroke-width="0.9"/>
+      <circle cx="${pad + bw - 4}" cy="${pad + bh - 4}" r="${hole}" fill="none" stroke="#1B344F" stroke-width="0.9"/>
+      <path d="M${pad} ${pad + bh + 8} H${pad + bw}" stroke="#1B344F" stroke-width="0.7"/>
+      <text x="${pad + bw / 2}" y="${pad + bh + 18}" font-size="10" text-anchor="middle" fill="#1B344F">${numberFa(w, 1)} mm</text>
+      <path d="M${pad + bw + 8} ${pad} V${pad + bh}" stroke="#1B344F" stroke-width="0.7"/>
+      <text x="${pad + bw + 14}" y="${pad + bh / 2}" font-size="10" fill="#1B344F" transform="rotate(90 ${pad + bw + 14} ${pad + bh / 2})" text-anchor="middle">${numberFa(h, 1)} mm</text>
+      <text x="${pad}" y="${pad - 6}" font-size="10" fill="#8a6d00">${label}${geometry.max_component_height_mm ? ` · حداکثر ارتفاع ${numberFa(geometry.max_component_height_mm, 0)} mm` : ''}</text>
+    </svg>`;
+  }
+
   function renderBoardApp(root) {
-    root.innerHTML = `<div class="ary-head"><span>مرکز محاسبه آریامن</span><h2>محاسبه و برآورد طراحی برد</h2></div><div class="ary-body"><div class="ary-grid">
-      <label>عرض برد (mm)<input data-board-width type="number" min="1" step="0.1" value="100"></label>
-      <label>ارتفاع برد (mm)<input data-board-height type="number" min="1" step="0.1" value="80"></label>
-      <label>توان (وات)<input data-board-power type="number" min="1" step="1" value="100"></label>
-      <label>تعداد لایه<select data-board-layers><option value="2">۲ لایه</option><option value="4">۴ لایه</option><option value="6">۶ لایه</option><option value="8">۸ لایه</option></select></label>
-      <label>پیچیدگی طراحی<select data-board-complexity><option value="basic">ساده</option><option value="medium" selected>متوسط</option><option value="advanced">پیشرفته</option></select></label>
-      <label>تعداد (عدد)<input data-board-quantity type="number" min="1" max="999" value="1"></label>
-      <label>نام مشتری<input data-board-customer autocomplete="name"></label>
-      <label>شماره تماس<input data-board-phone inputmode="tel" autocomplete="tel"></label>
-      <label class="ary-span-2">عنوان پروژه<input data-board-project></label>
-      <div class="ary-span-2 ary-board-features">${BOARD_FEATURES.map(([key, label]) => `<label class="ary-check"><input type="checkbox" data-board-feature value="${key}"><span>${label}</span></label>`).join('')}</div>
-    </div><div data-board-message></div><button type="button" class="ary-submit" data-board-quote>محاسبه برآورد</button><div data-board-result></div></div>`;
+    root.innerHTML = `<div class="ary-head"><span>مرکز محاسبه آریامن</span><h2>محاسبه هزینه طراحی برد</h2></div><div class="ary-body">
+      <div class="ary-board-section"><h3>اطلاعات سفارش</h3><div class="ary-grid">
+        <label class="ary-span-2">عنوان نمونه / پروژه<input data-board-project placeholder="مثلاً پاور ۱۲ ولت ۱۰ آمپر"></label>
+        <label>تعداد سفارش (عدد)<input data-board-quantity type="number" min="1" max="9999" value="10"></label>
+        <label>نام مشتری<input data-board-customer autocomplete="name"></label>
+        <label>شماره تماس<input data-board-phone inputmode="tel" autocomplete="tel"></label>
+        <label>ایمیل (اختیاری)<input data-board-email type="email" autocomplete="email"></label>
+      </div></div>
+
+      <div class="ary-board-section"><h3>۱. ورودی و خروجی</h3><div class="ary-grid">
+        <label>توان مبدل (وات)<input data-board-power type="number" min="0" step="1" value="100"></label>
+        <label>ایزولاسیون<input data-board-isolated type="checkbox" checked></label>
+        <div class="ary-span-2 ary-board-swtabs" data-board-inputtype><span>نوع ورودی:</span>
+          <button type="button" class="active" data-inputtype="ac">AC ⚡</button><button type="button" data-inputtype="dc">DC 🔋</button>
+        </div>
+        <label>ولتاژ ورودی (V)<input data-board-vin type="number" min="0" step="0.1" value="220"></label>
+        <label>جریان ورودی (A) — اختیاری<input data-board-iin type="number" min="0" step="0.01" placeholder="محاسبهٔ خودکار"></label>
+        <label class="ary-check"><input type="checkbox" data-board-wide><span>ورودی پهن (۸۵–۲۶۵V)</span></label>
+        <label>تعداد لایه<select data-board-layers><option value="2">۲ لایه</option><option value="4">۴ لایه</option><option value="6">۶ لایه</option><option value="8">۸ لایه</option></select></label>
+      </div>
+      <div class="ary-board-outputs" data-board-outputs>
+        <div class="ary-board-outputs-head"><b>خروجی‌ها</b><button type="button" class="ary-board-add-out" data-board-add-out>+ افزودن خروجی</button></div>
+        <div data-board-out-list>${boardOutputRowHtml(0, { voltage_v: 12, current_a: 5, isolated: true })}</div>
+      </div></div>
+
+      <div class="ary-board-section"><h3>۲. ابعاد و شکل کار</h3><div class="ary-grid">
+        <label>عرض (mm) — اختیاری<input data-board-width type="number" min="0" step="0.1" placeholder="برآورد خودکار"></label>
+        <label>ارتفاع (mm) — اختیاری<input data-board-height type="number" min="0" step="0.1" placeholder="برآورد خودکار"></label>
+        <label>حداکثر ارتفاع قطعات (mm)<input data-board-maxh type="number" min="0" step="0.1" value="30"></label>
+        <label>شکل برد<select data-board-shape><option value="rect">مستطیل</option><option value="square">مربع</option></select></label>
+      </div></div>
+
+      <div class="ary-board-section"><h3>۳. نوع تحویل</h3><div class="ary-grid">
+        <label class="ary-span-2">تحویل کامل دیتا و دایاگرام
+          <label class="ary-check"><input type="checkbox" data-board-fulldata><span>بله — تمام دیتا و مدارها برای ساخت به شما تحویل داده می‌شود (هزینهٔ طراحی ۱٫۵ برابر)</span></label>
+        </label>
+      </div></div>
+
+      <div class="ary-board-section"><h3>۴. ویژگی‌های پاور</h3>
+        <div class="ary-board-features">${BOARD_FEATURES.map(([key, label]) => `<label class="ary-check"><input type="checkbox" data-board-feature value="${key}"><span>${label}</span></label>`).join('')}</div>
+      </div>
+
+      <div data-board-message></div><button type="button" class="ary-submit" data-board-quote>محاسبه برآورد</button><div data-board-result></div></div>`;
+
     const message = root.querySelector('[data-board-message]');
     const resultHost = root.querySelector('[data-board-result]');
     const submit = root.querySelector('[data-board-quote]');
+    const outList = root.querySelector('[data-board-out-list]');
+    const typeBox = root.querySelector('[data-board-inputtype]');
+    let inputType = 'ac';
     let pendingBoard = null;
     let lastBoard = null;
 
+    typeBox.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-inputtype]');
+      if (!button) return;
+      inputType = button.dataset.inputtype;
+      [...typeBox.querySelectorAll('[data-inputtype]')].forEach((item) => item.classList.toggle('active', item === button));
+      root.querySelector('[data-board-vin]').value = inputType === 'ac' ? 220 : 24;
+    });
+    root.querySelector('[data-board-add-out]').addEventListener('click', () => {
+      const rows = outList.querySelectorAll('[data-board-out-row]');
+      outList.insertAdjacentHTML('beforeend', boardOutputRowHtml(rows.length, { voltage_v: 5, current_a: 2, isolated: true }));
+      renumberOutputs();
+    });
+    function renumberOutputs() {
+      outList.querySelectorAll('[data-board-out-row]').forEach((row, index) => {
+        row.querySelector('.ary-board-out-index').textContent = numberFa(index + 1, 0);
+      });
+    }
+    outList.addEventListener('click', (event) => {
+      const remove = event.target.closest('[data-board-out-remove]');
+      if (!remove) return;
+      if (outList.querySelectorAll('[data-board-out-row]').length <= 1) return;
+      remove.closest('[data-board-out-row]').remove();
+      renumberOutputs();
+    });
+
     function buildBoardPayload() {
+      const outputs = [...outList.querySelectorAll('[data-board-out-row]')].map((row) => ({
+        voltage_v: Number(row.querySelector('[data-board-out-v]').value || 0),
+        current_a: Number(row.querySelector('[data-board-out-i]').value || 0),
+        isolated: row.querySelector('[data-board-out-iso]').checked,
+      })).filter((row) => row.voltage_v > 0 && row.current_a > 0);
       return {
-        width_mm: Number(root.querySelector('[data-board-width]').value || 0),
-        height_mm: Number(root.querySelector('[data-board-height]').value || 0),
-        power_w: Number(root.querySelector('[data-board-power]').value || 0),
-        layers: Number(root.querySelector('[data-board-layers]').value),
-        complexity: root.querySelector('[data-board-complexity]').value,
-        features: [...root.querySelectorAll('[data-board-feature]:checked')].map((item) => item.value),
+        project_title: root.querySelector('[data-board-project]').value,
         quantity: Number(root.querySelector('[data-board-quantity]').value || 1),
         customer_name: root.querySelector('[data-board-customer]').value,
         customer_phone: root.querySelector('[data-board-phone]').value,
-        project_title: root.querySelector('[data-board-project]').value,
+        customer_email: root.querySelector('[data-board-email]').value,
+        power_w: Number(root.querySelector('[data-board-power]').value || 0),
+        input_type: inputType,
+        input_voltage_v: Number(root.querySelector('[data-board-vin]').value || 0),
+        input_current_a: Number(root.querySelector('[data-board-iin]').value || 0),
+        input_isolated: root.querySelector('[data-board-isolated]').checked,
+        wide_input: root.querySelector('[data-board-wide]').checked,
+        outputs,
+        layers: Number(root.querySelector('[data-board-layers]').value),
+        features: [...root.querySelectorAll('[data-board-feature]:checked')].map((item) => item.value),
+        width_mm: Number(root.querySelector('[data-board-width]').value || 0),
+        height_mm: Number(root.querySelector('[data-board-height]').value || 0),
+        max_component_height_mm: Number(root.querySelector('[data-board-maxh]').value || 0),
+        board_shape: root.querySelector('[data-board-shape]').value,
+        delivery: root.querySelector('[data-board-fulldata]').checked ? 'full_data' : 'standard',
       };
     }
 
     function boardLinesHtml(result) {
-      return `<div class="ary-table-wrap"><table class="ary-technical-table"><thead><tr><th>شرح</th><th>مبلغ برآورد</th></tr></thead><tbody>${(result.lines || []).map((line) => `<tr><td>${esc(line.label)}</td><td>${toman(line.amount_rial)}</td></tr>`).join('')}<tr><td><b>جمع بهای برآورد</b></td><td><b>${toman(result.total_rial)}</b></td></tr></tbody></table></div>`;
+      return `<div class="ary-table-wrap"><table class="ary-technical-table"><thead><tr><th>شرح</th><th>مبلغ برآورد</th></tr></thead><tbody>
+        ${(result.lines || []).map((line) => `<tr><td>${esc(line.label)}</td><td>${toman(line.amount_rial)}</td></tr>`).join('')}
+        <tr><td><b>جمع کل پروژه</b></td><td><b>${toman(result.sale?.total_sale_rial ?? result.total_rial)}</b></td></tr>
+      </tbody></table></div>`;
+    }
+
+    function boardSpecsHtml(result) {
+      const p = result.power || {};
+      const g = result.geometry || {};
+      const outs = (p.outputs || []).map((o) => `${numberFa(o.voltage_v, 1)}V/${numberFa(o.current_a, 1)}A${o.isolated ? ' (ایزول)' : ''}`).join(' · ');
+      return `<div class="ary-board-specs">
+        <div><small>خروجی‌ها</small><b>${esc(outs || '—')}</b></div>
+        <div><small>توان خروجی / ورودی</small><b>${numberFa(p.output_power_w, 1)} W · ${numberFa(p.input_voltage_v, 0)}V ${(p.input_type || '').toUpperCase()}</b></div>
+        <div><small>جریان ورودی</small><b>${numberFa(p.input_current_a, 2)} A (${p.input_current_source === 'customer' ? 'ورودی شما' : 'محاسبه‌شده'})</b></div>
+        <div><small>مساحت / ابعاد</small><b>${numberFa(g.area_cm2, 1)} cm² · ${numberFa(g.width_mm, 0)}×${numberFa(g.height_mm, 0)} mm${g.estimated ? ' (برآوردی)' : ''}</b></div>
+        <div><small>حداکثر ارتفاع قطعات</small><b>${numberFa(g.max_component_height_mm, 0)} mm</b></div>
+      </div>${boardSvg(g)}`;
     }
 
     submit.addEventListener('click', async () => {
       message.innerHTML = '';
       const payload = buildBoardPayload();
-      if (!payload.width_mm || !payload.height_mm || !payload.customer_name || !payload.customer_phone || !payload.project_title) {
-        message.innerHTML = '<p class="ary-error">ابعاد برد، نام مشتری، شماره تماس و عنوان پروژه را کامل کنید.</p>';
+      if (!payload.customer_name || !payload.customer_phone || !payload.project_title) {
+        message.innerHTML = '<p class="ary-error">نام مشتری، شماره تماس و عنوان پروژه را کامل کنید.</p>';
+        return;
+      }
+      if (!payload.outputs.length) {
+        message.innerHTML = '<p class="ary-error">حداقل یک خروجی با ولتاژ و جریان معتبر وارد کنید.</p>';
         return;
       }
       submit.disabled = true; submit.textContent = 'در حال محاسبه امن…';
@@ -361,8 +514,26 @@
         pendingBoard = payload;
         lastBoard = { ...data, createdAt: new Date().toISOString() };
         const result = data.result || {};
-        const sale = result.sale || { quantity: payload.quantity, profit_percent: null, unit_sale_rial: result.total_rial, total_sale_rial: (result.total_rial || 0) * Math.max(1, payload.quantity) };
-        resultHost.innerHTML = `<div class="ary-result-groups"><section class="ary-result-category"><div class="ary-category-title"><i>۱</i><div><h3>برآورد طراحی برد</h3><small>${numberFa(result.area_cm2, 1)} cm² · ${esc({ basic: 'ساده', medium: 'متوسط', advanced: 'پیشرفته' }[payload.complexity] || '')}</small></div></div><div class="ary-summary-grid"><div><small>قیمت هر عدد</small><b>${toman(sale.unit_sale_rial)}</b></div><div><small>تعداد</small><b>${numberFa(sale.quantity, 0)} عدد</b></div><div class="total"><small>مبلغ کل</small><strong>${toman(sale.total_sale_rial)}</strong></div></div>${boardLinesHtml(result)}<p class="ary-board-note">این قیمت یک برآورد تقریبی برای طراحی شماست؛ سفارش شما پس از ثبت و بررسی به قیمت دقیق و زمان دقیق اطلاع داده می‌شود.</p></section><div class="ary-final-zone"><div class="ary-confirm-zone"><p>پس از تأیید، قیمت دوباره در سرور بررسی و درخواست در سامانه آریامن ثبت می‌شود.</p><div class="ary-confirm-totals"><div><small>تعداد سفارش</small><b>${numberFa(sale.quantity, 0)} عدد</b></div><div><small>قیمت هر واحد</small><b>${toman(sale.unit_sale_rial)}</b></div><div><small>قیمت کل</small><strong>${toman(sale.total_sale_rial)}</strong></div></div><p class="ary-error" data-board-confirm-error hidden></p><button type="button" class="ary-confirm" data-board-confirm>تأیید نهایی و ثبت درخواست</button></div></div></div>`;
+        const sale = result.sale || {};
+        const design = result.design || {};
+        resultHost.innerHTML = `<div class="ary-result-groups">
+          <section class="ary-result-category">
+            <div class="ary-category-title"><i>۱</i><div><h3>برآورد هزینه طراحی برد</h3><small>${esc(payload.project_title)}</small></div></div>
+            ${boardSpecsHtml(result)}
+            <div class="ary-summary-grid">
+              <div><small>قیمت طراحی${payload.delivery === 'full_data' ? ' (تحویل کامل دیتا)' : ''}</small><b>${toman(design.price_rial)}</b></div>
+              <div><small>قیمت هر عدد × ${numberFa(sale.quantity, 0)}</small><b>${toman(sale.unit_sale_rial)}</b></div>
+              <div class="total"><small>جمع کل پروژه</small><strong>${toman(sale.total_sale_rial)}</strong></div>
+            </div>
+            ${(result.warnings || []).map((w) => `<p class="ary-board-warn">⚠ ${esc(w)}</p>`).join('')}
+            ${boardLinesHtml(result)}
+            <p class="ary-board-note">این قیمت یک برآورد تقریبی برای طراحی شماست؛ سفارش شما پس از ثبت و بررسی به قیمت دقیق و زمان دقیق اطلاع داده می‌شود.</p>
+          </section>
+          <div class="ary-final-zone"><div class="ary-confirm-zone"><p>پس از تأیید، قیمت دوباره در سرور بررسی و درخواست در سامانه آریامن ثبت می‌شود.</p>
+            <div class="ary-confirm-totals"><div><small>تعداد سفارش</small><b>${numberFa(sale.quantity, 0)} عدد</b></div><div><small>قیمت طراحی</small><b>${toman(design.price_rial)}</b></div><div><small>قیمت کل</small><strong>${toman(sale.total_sale_rial)}</strong></div></div>
+            <p class="ary-error" data-board-confirm-error hidden></p>
+            <button type="button" class="ary-confirm" data-board-confirm>تأیید نهایی و ثبت درخواست</button>
+          </div></div></div>`;
         resultHost.querySelector('[data-board-confirm]').addEventListener('click', async (event) => {
           const confirmButton = event.currentTarget;
           const confirmError = resultHost.querySelector('[data-board-confirm-error]');
@@ -376,10 +547,8 @@
             if (boardCartButton) boardCartButton.addEventListener('click', async () => {
               if (!config.woocommerce) { showError('برای پرداخت آنلاین، افزونه WooCommerce باید روی سایت فعال باشد. پس از فعال‌سازی، در تنظیمات افزونه «شناسه محصول» را وارد و ارز فروشگاه را ریال یا تومان بگذارید.'); return; }
               boardCartButton.disabled = true;
-              try {
-                const cart = await request(config.cartUrl, { method: 'POST', headers: { 'X-WP-Nonce': config.nonce }, body: JSON.stringify({ quote_id: confirmed.quote_id }) });
-                window.location.href = cart.cart_url;
-              } catch (error) { showError(error.message); boardCartButton.disabled = false; }
+              try { window.location.href = addToCartUrl(confirmed.quote_id); }
+              catch (error) { showError(error.message); boardCartButton.disabled = false; }
             });
             zone.querySelector('[data-board-print]').addEventListener('click', () => {
               window.AryReportLogo = `${(window.AryamanCalculatorConfig || {}).pluginUrl || ''}assets/aryaman-report-logo.png`;

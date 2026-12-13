@@ -816,29 +816,72 @@ table{border-collapse:collapse}
   window.AryReportBuildTransformer = (data) => `<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escA((data.code || 'report') + ' — datasheet')}</title><style>${reportCss}</style></head><body>${datasheetPage(data)}</body></html>`;
 
   /* ---------- board one-sheet (Persian, single page) ---------- */
+  function boardSvgReport(g) {
+    if (!g) return '';
+    const w = Number(g.width_mm) || 100;
+    const h = Number(g.height_mm) || 60;
+    const pad = 26;
+    const scale = Math.min(300 / (w + pad), 190 / (h + pad));
+    const bw = w * scale, bh = h * scale, hole = 2 * scale;
+    return `<svg viewBox="0 0 ${bw + pad * 2} ${bh + pad * 2}" width="100%" style="max-width:340px;display:block;margin:10px auto" xmlns="http://www.w3.org/2000/svg">
+      <rect x="${pad}" y="${pad}" width="${bw}" height="${bh}" rx="3" fill="#fbfdff" stroke="#10243d" stroke-width="1.4"/>
+      <rect x="${pad + bw * 0.06}" y="${pad + bh * 0.1}" width="${bw * 0.28}" height="${bh * 0.34}" fill="#fff" stroke="#9aa7b4" stroke-dasharray="3 2"/>
+      <text x="${pad + bw * 0.2}" y="${pad + bh * 0.3}" font-size="8" text-anchor="middle" fill="#52626f">ورودی</text>
+      ${g.isolated ? `<rect x="${pad + bw * 0.45}" y="${pad + bh * 0.12}" width="${bw * 0.22}" height="${bh * 0.3}" fill="#fff8e1" stroke="#c9a02a"/><text x="${pad + bw * 0.56}" y="${pad + bh * 0.72}" font-size="7" text-anchor="middle" fill="#8a6d00">ایزولاسیون</text>` : ''}
+      <rect x="${pad + bw * 0.72}" y="${pad + bh * 0.14}" width="${bw * 0.2}" height="${bh * 0.28}" fill="#fff" stroke="#9aa7b4"/>
+      <text x="${pad + bw * 0.82}" y="${pad + bh * 0.85}" font-size="7" text-anchor="middle" fill="#52626f">خروجی ×${faNum(g.outputs || 1, 0)}</text>
+      <circle cx="${pad + 4}" cy="${pad + 4}" r="${hole}" fill="none" stroke="#10243d" stroke-width="0.8"/>
+      <circle cx="${pad + bw - 4}" cy="${pad + 4}" r="${hole}" fill="none" stroke="#10243d" stroke-width="0.8"/>
+      <circle cx="${pad + 4}" cy="${pad + bh - 4}" r="${hole}" fill="none" stroke="#10243d" stroke-width="0.8"/>
+      <circle cx="${pad + bw - 4}" cy="${pad + bh - 4}" r="${hole}" fill="none" stroke="#10243d" stroke-width="0.8"/>
+      <text x="${pad + bw / 2}" y="${pad + bh + 16}" font-size="9" text-anchor="middle" fill="#10243d">${faNum(w, 1)} mm</text>
+      <text x="${pad + bw + 14}" y="${pad + bh / 2}" font-size="9" fill="#10243d" transform="rotate(90 ${pad + bw + 14} ${pad + bh / 2})" text-anchor="middle">${faNum(h, 1)} mm</text>
+      <text x="${pad}" y="${pad - 8}" font-size="8.5" fill="#8a6d00">${g.estimated ? 'ابعاد برآوردی' : 'طبق سفارش'}${g.max_component_height_mm ? ` · حداکثر ارتفاع قطعات ${faNum(g.max_component_height_mm, 0)} mm` : ''}</text>
+    </svg>`;
+  }
   function boardPage(data) {
     const r = data.result || {};
     const sale = r.sale || {};
+    const design = r.design || {};
+    const unit = r.unit || {};
+    const power = r.power || {};
+    const geometry = r.geometry || {};
+    const model = data.model || {};
     const createdAt = new Date();
     const lineRows = (r.lines || []).map((line) => `<tr><td>${escA(line.label)}</td><td>${irr(line.amount_rial)}</td></tr>`).join('');
+    const outputText = (power.outputs || []).map((o) => `${faNum(o.voltage_v, 1)}V / ${faNum(o.current_a, 1)}A${o.isolated ? ' (ایزول کامل)' : ''}`).join(' · ') || '—';
     const info = infoTableFa([
       ['شناسه سند', escA(data.code || '—')],
       ['عنوان پروژه', escA(data.projectTitle || '—')],
       ['مشتری', escA(data.customerName || '—')],
       ['تاریخ', escA(new Intl.DateTimeFormat('fa-IR').format(createdAt))],
-      ['تعداد', `${faNum(sale.quantity, 0)} عدد`],
-      ['ابعاد برد', `${faNum(data.model?.width_mm, 0)} × ${faNum(data.model?.height_mm, 0)} mm (${faNum(r.area_cm2, 1)} cm²)`],
-      ['توان', `${faNum(data.model?.power_w, 0)} وات`],
-      ['پیچیدگی', escA({ basic: 'ساده', medium: 'متوسط', advanced: 'پیشرفته' }[data.model?.complexity] || '—')],
+      ['تعداد سفارش', `${faNum(sale.quantity, 0)} عدد`],
+      ['توان مبدل', `${faNum(power.declared_power_w, 0)} وات`],
+      ['نوع ورودی', `${(power.input_type || 'ac').toUpperCase()} — ${faNum(power.input_voltage_v, 0)} ولت`],
+      ['جریان ورودی', `${faNum(power.input_current_a, 2)} آمپر (${power.input_current_source === 'customer' ? 'ورودی مشتری' : 'محاسبه‌شده'})`],
+      ['خروجی‌ها', escA(outputText)],
+      ['ایزولاسیون', power.fully_isolated ? 'کامل ایزوله' : 'غیرایزوله / ناقص'],
+      ['ابعاد برد', `${faNum(geometry.width_mm, 0)} × ${faNum(geometry.height_mm, 0)} mm (${faNum(geometry.area_cm2, 1)} cm²)${geometry.estimated ? ' — برآوردی' : ''}`],
+      ['حداکثر ارتفاع قطعات', `${faNum(geometry.max_component_height_mm, 0)} mm`],
+      ['تعداد لایه', `${faNum(r.layers, 0)} لایه`],
+      ['ویژگی‌ها', escA((r.features || []).map((item) => item.label).join('، ') || '—')],
+      ['نوع تحویل', r.delivery === 'full_data' ? 'تحویل کامل دیتا و دایاگرام ساخت' : 'طراحی برای ساخت آریامن'],
+      ['ساعت مهندسی برآوردی', `${faNum(r.hours?.total, 1)} ساعت`],
     ]);
+    const deliveryNote = r.delivery === 'full_data'
+      ? `<div class="br-note" style="background:#fff8e1"><b>تحویل کامل دیتا:</b> تمام دیتا و مدارها برای ساخت به شما تحویل داده می‌شود.</div>`
+      : '';
     return `<section class="page br-page">
     ${reportHeader('گزارش برآورد طراحی برد', 'Board Design Estimate', data.code || 'PREVIEW')}
     ${sectionTitle(1, 'مشخصات سفارش')}
     ${info}
-    ${sectionTitle(2, 'ریز برآورد طراحی', 'مبنای قیمت: نسخه فعال فرمول برد سرور آریامن')}
-    <div class="ds-wrap"><table class="br-lines"><thead><tr><th>شرح</th><th>مبلغ برآورد</th></tr></thead><tbody>${lineRows}<tr class="total"><td>جمع بهای برآورد</td><td>${irr(r.total_rial)}</td></tr></tbody></table></div>
-    ${sectionTitle(3, 'قیمت فروش')}
-    <div class="br-total"><div class="cell"><small>قیمت هر عدد</small><b>${irr(sale.unit_sale_rial)}</b></div><div class="cell"><small>سود اعمالی</small><b>${faNum(sale.profit_percent, 0)}٪</b></div><div class="cell"><small>مبلغ کل سفارش (${faNum(sale.quantity, 0)} عدد)</small><b>${irr(sale.total_sale_rial)}</b></div></div>
+    ${sectionTitle(2, 'نقشه ابعادی برد', 'ابعاد و محدودهٔ قطعات — همان خروجی محاسبه‌گر')}
+    ${boardSvgReport(geometry)}
+    ${sectionTitle(3, 'ریز برآورد هزینه', 'مبنای قیمت: نسخه فعال فرمول برد سرور آریامن')}
+    <div class="ds-wrap"><table class="br-lines"><thead><tr><th>شرح</th><th>مبلغ برآورد</th></tr></thead><tbody>${lineRows}<tr class="total"><td>جمع کل پروژه</td><td>${irr(sale.total_sale_rial)}</td></tr></tbody></table></div>
+    ${sectionTitle(4, 'قیمت فروش')}
+    <div class="br-total"><div class="cell"><small>قیمت طراحی${r.delivery === 'full_data' ? ' (تحویل کامل دیتا)' : ''}</small><b>${irr(design.price_rial)}</b></div><div class="cell"><small>قیمت هر عدد</small><b>${irr(unit.sale_rial)}</b></div><div class="cell"><small>مبلغ کل سفارش (${faNum(sale.quantity, 0)} عدد)</small><b>${irr(sale.total_sale_rial)}</b></div></div>
+    ${deliveryNote}
     <div class="br-note">این برآورد بر اساس مشخصات اعلامی و نسخهٔ فعال فرمول قیمت‌گذاری برد آریامن محاسبه شده است؛ قیمت نهایی پس از بازبینی مهندسی و تأیید سفارش در سامانه آریامن اعلام می‌شود. اعتبار برآورد ۷ روز است.</div>
     ${footer(data.code || 'PREVIEW', 1, 1)}
   </section>`;

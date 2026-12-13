@@ -8,7 +8,7 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || '';
 const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') || '';
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const WORDPRESS_SHARED_SECRET = (Deno.env.get('WORDPRESS_SHARED_SECRET') || '').trim();
-const BUILD_TAG = 'calc-api-141A';
+const BUILD_TAG = 'calc-api-141C';
 const MAX_BODY_BYTES = 64 * 1024;
 const INTERNAL_ROLES = new Set(['admin', 'sales', 'sales_manager', 'production', 'warehouse']);
 const CORS = {
@@ -30,6 +30,29 @@ function response(body: unknown, status = 200) {
 
 function cleanText(value: unknown, max = 200) {
   return String(value ?? '').trim().slice(0, max);
+}
+
+
+// PostgrestError و خطاهای پرتاب‌شدهٔ غیر-Error (شیء ساده) پیامشان در
+// `instanceof Error` گم می‌شد و کاربر فقط «خطای پیش‌بینی‌نشده» می‌دید.
+// حالا پیام واقعی دیتابیس + کد قید/خطا + نقطهٔ خطا (برچسب scope) نمایش داده می‌شود.
+function rawErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'string' && error.trim()) return error.trim();
+  if (error && typeof error === 'object') {
+    const e = error as { message?: unknown; code?: unknown; details?: unknown; hint?: unknown };
+    const parts: string[] = [];
+    if (typeof e.message === 'string' && e.message.trim()) parts.push(e.message.trim());
+    if (typeof e.code === 'string' && e.code.trim()) parts.push('code=' + e.code.trim());
+    if (typeof e.details === 'string' && e.details.trim()) parts.push('details=' + e.details.trim());
+    if (typeof e.hint === 'string' && e.hint.trim()) parts.push('hint=' + e.hint.trim());
+    if (parts.length) return parts.join(' | ');
+    try { return JSON.stringify(error).slice(0, 400); } catch { /* غیرقابل سریال‌سازی */ }
+  }
+  return 'خطای پیش‌بینی‌نشده';
+}
+function dbError(scope: string, error: unknown): Error {
+  return new Error(scope + ': ' + rawErrorMessage(error));
 }
 
 function assertConfirmationMetadata(raw: Record<string, unknown>) {
@@ -195,7 +218,7 @@ async function verifyWordPress(req: Request, rawBody: string) {
 
 async function publicEnabled() {
   const { data, error } = await service.rpc('fn_calculator_public_status');
-  if (error) throw error;
+  if (error) throw dbError('public_status', error);
   return Boolean(data?.enabled && data?.calibrated);
 }
 
@@ -207,7 +230,7 @@ async function getContext(payload: ReturnType<typeof sanitizePayload>) {
     p_bobbin_id: payload.bobbin_id,
     p_wire_ids: wireIds,
   });
-  if (error) throw error;
+  if (error) throw dbError('get_context', error);
   if (!data?.core || !data?.bobbin) throw new Error('هسته یا بوبین معتبر و سازگار یافت نشد');
   if ((data.wires || []).length !== wireIds.length) throw new Error('یکی از سیم‌های انتخاب‌شده معتبر نیست');
   return data;
@@ -295,7 +318,7 @@ async function calculateAndMaybeSave(raw: Record<string, unknown>, actorId: stri
     expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
   };
   const { data: saved, error } = await service.rpc('fn_calculator_save_quote', { p_payload: quotePayload });
-  if (error) throw error;
+  if (error) throw dbError('save_quote', error);
   return { saved, payload, context, result };
 }
 
@@ -310,7 +333,7 @@ async function calculateAndSaveBoard(raw: Record<string, unknown>, actorId: stri
     features: Array.isArray(raw.features) ? raw.features.map((item) => cleanText(item, 40)).slice(0, 12) : [],
   };
   const { data: formula, error: formulaError } = await service.rpc('fn_calculator_get_board_context');
-  if (formulaError) throw formulaError;
+  if (formulaError) throw dbError('board_context', formulaError);
   if (formula.engine_version !== CALCULATOR_ENGINE_VERSION) throw new Error('نسخه موتور و فرمول هم‌خوان نیست؛ استقرار را کامل کنید');
   const result = calculateBoardEstimate(model, formula.config);
   const { data: saved, error } = await service.rpc('fn_calculator_save_quote', { p_payload: {
@@ -322,37 +345,94 @@ async function calculateAndSaveBoard(raw: Record<string, unknown>, actorId: stri
     project_title: model.project_title,
     formula_version_id: formula.id,
     input_snapshot: model,
-    engineering_snapshot: { area_cm2: result.area_cm2, lines: result.lines },
-    pricing_snapshot: { currency: 'IRR', total_sale_rial: result.total_rial },
-    public_result_snapshot: { currency: 'IRR', total_sale_rial: result.total_rial, status: 'estimate' },
+    engineering_snapshot: { area_cm2: result.geometry.area_cm2, geometry: result.geometry, hours: result.hours, power: result.power, features: result.features, lines: result.lines },
+    pricing_snapshot: { currency: 'IRR', total_rial: result.total_rial, sale: result.sale, design: result.design, unit: result.unit },
+    public_result_snapshot: { currency: 'IRR', total_sale_rial: result.sale.total_sale_rial, design_sale_rial: result.design.price_rial, unit_sale_rial: result.sale.unit_sale_rial, geometry: result.geometry, status: 'estimate' },
     inventory_snapshot: [],
     windings: [],
     requirements: [],
     expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
   } });
-  if (error) throw error;
+  if (error) throw dbError('board_save', error);
   return { model, result, saved };
 }
 
 /* Public (WordPress) board estimate — same engine and formula knobs as the
    internal designer; the sale price comes from the server-side formula only. */
+const BOARD_FEATURE_KEYS = ['pfc', 'sync', 'digital', 'comm', 'protect', 'input_ovp', 'emi', 'thermal', 'cc_ctrl', 'lownoise', 'adj_vout', 'battery', 'display', 'isolation', 'communication', 'protection'];
+
+function boardNumber(value: unknown, fallback = 0) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function boardOutputsPayload(raw: unknown) {
+  const rows = Array.isArray(raw) ? raw.slice(0, 6) : [];
+  const outputs = rows.map((row: any) => ({
+    voltage_v: Math.max(0, boardNumber(row?.voltage_v ?? row?.voltage ?? row?.['ولتاژ'], 0)),
+    current_a: Math.max(0, boardNumber(row?.current_a ?? row?.current ?? row?.['جریان'], 0)),
+    isolated: row?.isolated === true || row?.isolated === 'true' || row?.isolated === 1 || row?.isolated === '1',
+  })).filter((row) => row.voltage_v > 0 && row.current_a > 0);
+  return outputs;
+}
+
+function sanitizeBoardModel(raw: Record<string, unknown>) {
+  const outputs = boardOutputsPayload(raw.outputs ?? raw.output_rows);
+  const features = Array.isArray(raw.features)
+    ? (raw.features as unknown[]).map((item) => String(item)).filter((item) => BOARD_FEATURE_KEYS.includes(item))
+    : [];
+  return {
+    project_title: cleanText(raw.project_title, 200),
+    power_w: Math.max(0, boardNumber(raw.power_w, 0)),
+    input_type: String(raw.input_type ?? 'ac') === 'dc' ? 'dc' : 'ac',
+    input_voltage_v: Math.max(0, boardNumber(raw.input_voltage_v, 0)),
+    input_current_a: Math.max(0, boardNumber(raw.input_current_a, 0)),
+    input_isolated: raw.input_isolated === true || raw.input_isolated === 'true' || raw.input_isolated === 1,
+    wide_input: raw.wide_input === true || raw.wide_input === 'true' || raw.wide_input === 1,
+    outputs,
+    layers: [2, 4, 6, 8].includes(Number(raw.layers)) ? Number(raw.layers) : 2,
+    features,
+    width_mm: Math.max(0, boardNumber(raw.width_mm, 0)),
+    height_mm: Math.max(0, boardNumber(raw.height_mm, 0)),
+    max_component_height_mm: Math.max(0, boardNumber(raw.max_component_height_mm, 0)),
+    board_shape: String(raw.board_shape ?? '') === 'square' ? 'square' : 'rect',
+    delivery: String(raw.delivery ?? '') === 'full_data' ? 'full_data' : 'standard',
+    notes: cleanText(raw.notes, 500) || null,
+  };
+}
+
+function publicBoardResult(result: any) {
+  return {
+    valid: true,
+    delivery: result.delivery,
+    power: result.power,
+    features: result.features,
+    layers: result.layers,
+    geometry: result.geometry,
+    design: {
+      price_rial: result.design.price_rial,
+      price_standard_rial: result.design.price_standard_rial,
+      price_light_rial: result.design.price_light_rial,
+      profit_percent: result.design.profit_percent,
+      full_data_multiplier: result.design.full_data_multiplier,
+    },
+    unit: { sale_rial: result.unit.sale_rial, components: result.unit.components, qty_factor: result.unit.qty_factor },
+    sale: result.sale,
+    lines: result.lines,
+    warnings: result.warnings,
+  };
+}
+
 async function calculateBoardForSite(raw: Record<string, unknown>, shouldSave: boolean) {
   if (!cleanText(raw.customer_name, 160) || !cleanText(raw.customer_phone, 40) || !cleanText(raw.project_title, 200)) {
     throw new Error('نام مشتری، شماره تماس و عنوان پروژه برای ثبت برد الزامی است');
   }
-  const model = {
-    project_title: cleanText(raw.project_title, 200),
-    width_mm: Math.max(1, number(raw.width_mm, 100)),
-    height_mm: Math.max(1, number(raw.height_mm, 80)),
-    power_w: Math.max(1, number(raw.power_w, 100)),
-    complexity: ['basic', 'medium', 'advanced'].includes(String(raw.complexity)) ? String(raw.complexity) : 'medium',
-    layers: [2, 4, 6, 8].includes(Number(raw.layers)) ? Number(raw.layers) : 2,
-    features: Array.isArray(raw.features) ? raw.features.map((item) => cleanText(item, 40)).slice(0, 12) : [],
-  };
-  const quantity = Math.max(1, Math.min(999, Math.trunc(number(raw.quantity, 1))));
+  const model = sanitizeBoardModel(raw);
+  if (!model.outputs.length && model.power_w <= 0) throw new Error('حداقل یک خروجی (ولتاژ و جریان) یا توان مبدل لازم است');
+  if (model.input_voltage_v <= 0) throw new Error('ولتاژ ورودی الزامی است');
+  const quantity = Math.max(1, Math.min(9999, Math.trunc(boardNumber(raw.quantity, 1))));
   const { data: formula, error: formulaError } = await service.rpc('fn_calculator_get_board_context');
-  if (formulaError) throw formulaError;
-  if (formula.engine_version !== CALCULATOR_ENGINE_VERSION) throw new Error('نسخه موتور و فرمول هم‌خوان نیست؛ استقرار را کامل کنید');
+  if (formulaError) throw dbError('board_context', formulaError);
   const result = calculateBoardEstimate(model, formula.config, { quantity });
   if (!shouldSave) return { model, result, saved: null };
   const { data: saved, error } = await service.rpc('fn_calculator_save_quote', { p_payload: {
@@ -368,15 +448,23 @@ async function calculateBoardForSite(raw: Record<string, unknown>, shouldSave: b
     site_order_id: null,
     formula_version_id: formula.id,
     input_snapshot: { ...model, quantity },
-    engineering_snapshot: { area_cm2: result.area_cm2, lines: result.lines, layers: model.layers },
-    pricing_snapshot: { currency: 'IRR', total_rial: result.total_rial, sale: result.sale },
-    public_result_snapshot: { currency: 'IRR', status: 'estimate', quantity, unit_sale_rial: result.sale.unit_sale_rial, total_sale_rial: result.sale.total_sale_rial, lines: result.lines },
+    engineering_snapshot: {
+      area_cm2: result.geometry.area_cm2,
+      geometry: result.geometry,
+      hours: result.hours,
+      power: result.power,
+      features: result.features,
+      layers: model.layers,
+      lines: result.lines,
+    },
+    pricing_snapshot: { currency: 'IRR', total_rial: result.total_rial, sale: result.sale, design: result.design, unit: result.unit },
+    public_result_snapshot: { currency: 'IRR', status: 'estimate', quantity, unit_sale_rial: result.sale.unit_sale_rial, total_sale_rial: result.sale.total_sale_rial, design_sale_rial: result.design.price_rial, lines: result.lines, geometry: result.geometry },
     inventory_snapshot: [],
     windings: [],
     requirements: [],
     expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
   } });
-  if (error) throw error;
+  if (error) throw dbError('board_save', error);
   return { model, result, saved };
 }
 
@@ -488,7 +576,7 @@ Deno.serve(async (req: Request) => {
       if (action !== 'site_event' && !(await publicEnabled())) return response({ error: 'محاسبه و قیمت عمومی تا پایان کالیبراسیون غیرفعال است', code: 'PUBLIC_QUOTE_DISABLED' }, 503);
       if (action === 'public_catalog') {
         const { data, error } = await service.rpc('fn_calculator_get_catalog');
-        if (error) throw error;
+        if (error) throw dbError('catalog', error);
         return response({ catalog: safeCatalog(data), build: BUILD_TAG });
       }
       if (action === 'public_quote_preview') {
@@ -504,8 +592,8 @@ Deno.serve(async (req: Request) => {
       }
       if (action === 'public_board_preview' || action === 'public_board_confirm') {
         const output = await calculateBoardForSite(body.payload || {}, action === 'public_board_confirm');
-        if (action === 'public_board_preview') return response({ valid: true, result: output.result });
-        return response({ valid: true, quote_id: output.saved.id, quote_code: output.saved.public_code, result: output.result });
+        if (action === 'public_board_preview') return response({ valid: true, result: publicBoardResult(output.result) });
+        return response({ valid: true, quote_id: output.saved.id, quote_code: output.saved.public_code, result: publicBoardResult(output.result) });
       }
       const eventType = cleanText(body.event_type, 50);
       if (!['payment_confirmed', 'order_approved', 'order_cancelled'].includes(eventType)) return response({ error: 'نوع رویداد سایت مجاز نیست' }, 400);
@@ -520,7 +608,7 @@ Deno.serve(async (req: Request) => {
         p_payload: { reason: cleanText(body.reason, 300), status: cleanText(body.status, 50) },
         p_payload_hash: hash,
       });
-      if (error) throw error;
+      if (error) throw dbError('site_event', error);
       return response({ ok: true, result: data });
     }
 
@@ -571,12 +659,12 @@ Deno.serve(async (req: Request) => {
       if (!calls[operation]) return response({ error: 'عملیات گردش کار معتبر نیست' }, 400);
       const [name, args] = calls[operation];
       const { data, error } = await identity.client.rpc(name, args);
-      if (error) throw error;
+      if (error) throw dbError('workflow_' + operation, error);
       return response({ ok: true, result: data });
     }
     return response({ error: 'عملیات ناشناخته است' }, 400);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'خطای پیش‌بینی‌نشده';
+    const message = rawErrorMessage(error);
     console.error('calculator-api', { message });
     const status = /دسترسی|نشست|حساب کاربری|امضا/.test(message) ? 403 : 400;
     if (publicRequest) {

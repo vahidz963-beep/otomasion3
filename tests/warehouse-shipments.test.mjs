@@ -98,7 +98,7 @@ assert.match(warehouseUi, /ثبت دستی مستقل از موجودی/u);
 assert.match(warehouseUi, /اقلام دقیق ارسال‌شده/u);
 assert.doesNotMatch(financeApi, /fn_finance_issue_inventory_for_document/u, 'frontend invoice approval must never call stock issue');
 assert.match(financeApi, /fn_sync_order_reservation_for_finance_document/u);
-assert.equal(packageJson.version, '161');
+assert.equal(packageJson.version, '167');
 
 // سند ورود همیشه شماره دارد — تریگر روی INSERT و UPDATE + ترمیم سندهای بی‌شماره
 const migration156 = await readFile(new URL('../supabase/migrations/156_warehouse_receipt_number_always.sql', import.meta.url), 'utf8');
@@ -134,6 +134,9 @@ assert.match(migration160, /calculator-engine-1\.4\.0/, 'migration 160 backfills
 assert.match(migration160, /status = 'internal_active'/);
 const migration161 = await readFile(new URL('../supabase/migrations/161_engine_1_4_1_unit_aware_tape_price.sql', import.meta.url), 'utf8');
 assert.match(migration161, /calculator-engine-1\.4\.1/, 'migration 161 backfills the active formula to engine 1.4.1 (unit-aware tape pricing)');
+const migration162 = await readFile(new URL('../supabase/migrations/162_service_role_read_grants.sql', import.meta.url), 'utf8');
+assert.match(migration162, /grant select on all tables in schema public to service_role/, 'migration 162 fixes the 42501 service_role permission on backend chains');
+assert.match(migration162, /alter default privileges in schema public/, 'future objects inherit the service_role read grant');
 const warehouseHook = await readFile(new URL('../src/hooks/useWarehouseData.js', import.meta.url), 'utf8');
 assert.match(warehouseHook, /reserved_qty, available_for_sale_qty/, 'stock fetch carries reserved and available quantities');
 const warehouseModule = await readFile(new URL('../src/modules/warehouse/WarehouseModule.jsx', import.meta.url), 'utf8');

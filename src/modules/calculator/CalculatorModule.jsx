@@ -36,8 +36,10 @@ import {
   getCalculatorCatalog,
   getCalculatorQuote,
   listCalculatorQuotes,
+  listBoardQuotes,
   promoteCalculatorQuote,
   publishTransformerFormula,
+  publishBoardFormula,
   previewTransformerFill,
   releaseCalculatorQuote,
   reserveCalculatorQuote,
@@ -121,6 +123,7 @@ function Hero({ designer, setDesigner, section, setSection }) {
     <nav className="calc-tabs" aria-label="بخش‌های مرکز محاسبه">
       <button type="button" className={section === 'design' ? 'active' : ''} onClick={() => setSection('design')}><Calculator/>محاسبه</button>
       <button type="button" className={section === 'orders' ? 'active' : ''} onClick={() => setSection('orders')}><ClipboardList/>سفارش‌های سایت و تولید</button>
+      <button type="button" className={section === 'board-orders' ? 'active' : ''} onClick={() => setSection('board-orders')}><CircuitBoard/>سفارش‌های برد</button>
       <button type="button" className={section === 'catalog' ? 'active' : ''} onClick={() => setSection('catalog')}><Database/>مدل‌ها و اتصال انبار</button>
     </nav>
   </>;
@@ -487,28 +490,104 @@ function TransformerDesigner({ catalog, onQuoteSaved }) {
 }
 
 function BoardDesigner() {
-  const [form, setForm] = useState({ project_title: '', width_mm: 100, height_mm: 80, power_w: 150, complexity: 'medium', layers: 2, features: ['isolation', 'protection'] });
+  const emptyOutput = { voltage_v: 12, current_a: 5, isolated: true };
+  const [form, setForm] = useState({
+    project_title: '', power_w: 100, input_type: 'ac', input_voltage_v: 220, input_current_a: '',
+    input_isolated: true, wide_input: false, outputs: [emptyOutput], layers: 2,
+    width_mm: '', height_mm: '', max_component_height_mm: '', board_shape: 'rect',
+    delivery: 'standard', features: ['protect', 'emi'],
+  });
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const features = [['isolation', 'ایزولاسیون ایمن'], ['pfc', 'PFC فعال'], ['digital', 'کنترل دیجیتال'], ['communication', 'ارتباط و مانیتورینگ'], ['protection', 'حفاظت کامل'], ['emi', 'EMI/EMC'], ['thermal', 'تحلیل حرارتی']];
+  const features = [
+    ['pfc', 'PFC'], ['sync', 'یکسوسازی سنکرون'], ['digital', 'کنترل دیجیتال'], ['comm', 'ارتباطی'],
+    ['protect', 'حفاظت‌ها'], ['input_ovp', 'حفاظت ولتاژ ورودی'], ['emi', 'فیلتر EMI'], ['thermal', 'حرارتی'],
+    ['cc_ctrl', 'کنترل جریان خروجی'], ['lownoise', 'نویز و ریپل پایین'], ['adj_vout', 'ولتاژ قابل تنظیم'],
+    ['battery', 'شارژر باتری'], ['display', 'نمایشگر'],
+  ];
+  const outputPower = form.outputs.reduce((sum, row) => sum + (Number(row.voltage_v) || 0) * (Number(row.current_a) || 0), 0);
+  function patchOutput(index, key, value) {
+    setForm((current) => ({ ...current, outputs: current.outputs.map((row, i) => (i === index ? { ...row, [key]: value } : row)) }));
+  }
+  function addOutput() {
+    setForm((current) => ({ ...current, outputs: [...current.outputs, { ...emptyOutput, voltage_v: 5, current_a: 2 }] }));
+  }
+  function removeOutput(index) {
+    setForm((current) => ({ ...current, outputs: current.outputs.filter((_, i) => i !== index) }));
+  }
   async function submit() {
     setBusy(true); setError('');
-    try { setResult(await calculateBoard(form)); } catch (requestError) { setError(requestError.message); } finally { setBusy(false); }
+    try {
+      const payload = {
+        ...form,
+        power_w: Number(form.power_w) || outputPower,
+        width_mm: Number(form.width_mm) || 0, height_mm: Number(form.height_mm) || 0,
+        max_component_height_mm: Number(form.max_component_height_mm) || 0,
+        input_current_a: Number(form.input_current_a) || 0,
+        outputs: form.outputs.map((row) => ({ voltage_v: Number(row.voltage_v) || 0, current_a: Number(row.current_a) || 0, isolated: Boolean(row.isolated) })),
+        quantity: 1,
+      };
+      const response = await calculateBoard(payload);
+      setResult(response.result || response);
+    } catch (requestError) { setError(requestError.message); } finally { setBusy(false); }
   }
+  const r = result?.result || result;
   return <section className="calc-card calc-board">
-    <div className="calc-card-title"><div><CircuitBoard/><h2>برآورد طراحی برد</h2></div><span className="calc-sync-badge"><ShieldCheck/>محاسبه سمت سرور</span></div>
+    <div className="calc-card-title"><div><CircuitBoard/><h2>طراحی برد — برآورد مهندسی</h2></div><span className="calc-sync-badge"><ShieldCheck/>محاسبه سمت سرور</span></div>
     <div className="calc-form-grid board">
       <Field label="عنوان پروژه" className="span-2"><input value={form.project_title} onChange={(event) => setForm({ ...form, project_title: event.target.value })}/></Field>
-      <Field label="عرض برد (mm)"><input type="number" min="1" value={form.width_mm} onChange={(event) => setForm({ ...form, width_mm: Number(event.target.value) })}/></Field>
-      <Field label="ارتفاع برد (mm)"><input type="number" min="1" value={form.height_mm} onChange={(event) => setForm({ ...form, height_mm: Number(event.target.value) })}/></Field>
-      <Field label="توان (W)"><input type="number" min="1" value={form.power_w} onChange={(event) => setForm({ ...form, power_w: Number(event.target.value) })}/></Field>
-      <Field label="پیچیدگی"><select value={form.complexity} onChange={(event) => setForm({ ...form, complexity: event.target.value })}><option value="basic">پایه</option><option value="medium">متوسط</option><option value="advanced">پیشرفته</option></select></Field>
+      <Field label="توان مبدل (W)" hint="اگر خالی بماند، جمع توان خروجی‌ها ملاک است">
+        <input type="number" min="0" value={form.power_w} onChange={(event) => setForm({ ...form, power_w: event.target.value })}/>
+      </Field>
+      <Field label="نوع ورودی">
+        <select value={form.input_type} onChange={(event) => setForm({ ...form, input_type: event.target.value, input_voltage_v: event.target.value === 'ac' ? 220 : 24 })}>
+          <option value="ac">AC (برق شهر)</option><option value="dc">DC</option>
+        </select>
+      </Field>
+      <Field label="ولتاژ ورودی (V)"><input type="number" min="0" value={form.input_voltage_v} onChange={(event) => setForm({ ...form, input_voltage_v: event.target.value })}/></Field>
+      <Field label="جریان ورودی (A) — اختیاری" hint="خالی = محاسبهٔ خودکار از توان و راندمان"><input type="number" min="0" step="0.01" value={form.input_current_a} onChange={(event) => setForm({ ...form, input_current_a: event.target.value })}/></Field>
+      <Field label="ایزولاسیون ورودی">
+        <select value={form.input_isolated ? 'yes' : 'no'} onChange={(event) => setForm({ ...form, input_isolated: event.target.value === 'yes' })}>
+          <option value="yes">ایزوله</option><option value="no">غیرایزوله</option>
+        </select>
+      </Field>
+      <Field label="ورودی پهن (۸۵–۲۶۵V)"><label className="calc-setting-toggle"><input type="checkbox" checked={form.wide_input} onChange={(event) => setForm({ ...form, wide_input: event.target.checked })}/><span><b>{form.wide_input ? 'فعال' : 'خاموش'}</b></span></label></Field>
       <Field label="لایه PCB"><select value={form.layers} onChange={(event) => setForm({ ...form, layers: Number(event.target.value) })}>{[2, 4, 6, 8].map((item) => <option key={item}>{item}</option>)}</select></Field>
+      <Field label="عرض برد (mm) — اختیاری"><input type="number" min="0" value={form.width_mm} onChange={(event) => setForm({ ...form, width_mm: event.target.value })}/></Field>
+      <Field label="ارتفاع برد (mm) — اختیاری"><input type="number" min="0" value={form.height_mm} onChange={(event) => setForm({ ...form, height_mm: event.target.value })}/></Field>
+      <Field label="حداکثر ارتفاع قطعات (mm)"><input type="number" min="0" value={form.max_component_height_mm} onChange={(event) => setForm({ ...form, max_component_height_mm: event.target.value })}/></Field>
+      <Field label="شکل برد"><select value={form.board_shape} onChange={(event) => setForm({ ...form, board_shape: event.target.value })}><option value="rect">مستطیل</option><option value="square">مربع</option></select></Field>
+      <Field label="نوع تحویل" hint="تحویل کامل دیتا و دایاگرام = ضریب ۱٫۵">
+        <select value={form.delivery} onChange={(event) => setForm({ ...form, delivery: event.target.value })}>
+          <option value="standard">طراحی برای ساخت (عادی)</option><option value="full_data">تحویل کامل دیتا و دایاگرام</option>
+        </select>
+      </Field>
+    </div>
+    <div className="calc-board-outputs">
+      <div className="calc-board-outputs-head"><b>خروجی‌ها</b><span className="calc-form-hint">جمع توان خروجی: {formatNumber(outputPower, 1)} وات</span><button type="button" className="calc-secondary" onClick={addOutput}><Plus/>افزودن خروجی</button></div>
+      {form.outputs.map((row, index) => (
+        <div className="calc-board-output-row" key={index}>
+          <span className="calc-board-output-index">{formatNumber(index + 1)}</span>
+          <label>ولتاژ (V)<input type="number" min="0" step="0.1" value={row.voltage_v} onChange={(event) => patchOutput(index, 'voltage_v', event.target.value)}/></label>
+          <label>جریان (A)<input type="number" min="0" step="0.1" value={row.current_a} onChange={(event) => patchOutput(index, 'current_a', event.target.value)}/></label>
+          <label className="calc-check"><input type="checkbox" checked={row.isolated} onChange={(event) => patchOutput(index, 'isolated', event.target.checked)}/><span>ایزول کامل</span></label>
+          <button type="button" className="calc-icon-btn" onClick={() => removeOutput(index)} disabled={form.outputs.length <= 1}><Trash2/></button>
+        </div>
+      ))}
     </div>
     <div className="calc-feature-grid">{features.map(([key, label]) => <label key={key}><input type="checkbox" checked={form.features.includes(key)} onChange={(event) => setForm({ ...form, features: event.target.checked ? [...form.features, key] : form.features.filter((item) => item !== key) })}/><span>{label}</span></label>)}</div>
-    <ErrorNotice message={error}/><button type="button" className="calc-primary" onClick={submit} disabled={busy}>{busy ? <RefreshCw className="spin"/> : <Calculator/>}محاسبه و ثبت برآورد</button>
-    {result?.result && <div className="calc-board-result"><div><small>کد برآورد</small><b>{result.quote?.public_code}</b></div><div><small>مساحت برد</small><b>{formatNumber(result.result.area_cm2)} cm²</b></div><div className="total"><small>جمع برآورد</small><strong>{formatToman(result.result.total_rial)}</strong></div>{result.result.lines.map((line) => <p key={line.key}><span>{line.label}</span><b>{formatToman(line.amount_rial)}</b></p>)}</div>}
+    <ErrorNotice message={error}/>
+    <button type="button" className="calc-primary" onClick={submit} disabled={busy}>{busy ? <RefreshCw className="spin"/> : <Calculator/>}محاسبه و ثبت برآورد</button>
+    {r && <div className="calc-board-result">
+      <div><small>مساحت / ابعاد</small><b>{formatNumber(r.geometry?.area_cm2, 1)} cm² — {formatNumber(r.geometry?.width_mm, 0)}×{formatNumber(r.geometry?.height_mm, 0)} mm{r.geometry?.estimated ? ' (برآوردی)' : ''}</b></div>
+      <div><small>ساعت مهندسی</small><b>{formatNumber(r.hours?.total, 1)} ساعت</b></div>
+      <div><small>قیمت طراحی {r.delivery === 'full_data' ? '(تحویل کامل دیتا)' : ''}</small><b>{formatToman(r.design?.price_rial)}</b></div>
+      <div><small>قیمت هر عدد</small><b>{formatToman(r.unit?.sale_rial)}</b></div>
+      <div className="total"><small>جمع برآورد</small><strong>{formatToman(r.sale?.total_sale_rial)}</strong></div>
+      {(r.lines || []).map((line) => <p key={line.key}><span>{line.label}</span><b>{formatToman(line.amount_rial)}</b></p>)}
+      {(r.warnings || []).map((warning, index) => <p key={index} className="calc-warning-line"><span>{warning}</span></p>)}
+    </div>}
   </section>;
 }
 
@@ -609,12 +688,90 @@ function OrdersView({ refreshToken, hasRole }) {
   </section>{reportQuote && <SavedQuoteReportModal quote={reportQuote} canConvert={hasRole('admin')} onConverted={async () => { setReportQuote(await getCalculatorQuote(reportQuote.id, true)); }} onClose={() => setReportQuote(null)}/>}</>;
 }
 
+function BoardOrdersView({ refreshToken }) {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [delivery, setDelivery] = useState('all');
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    listBoardQuotes(300).then((data) => {
+      if (!alive) return;
+      const rows = Array.isArray(data) ? data : (data?.rows || []);
+      setRows(rows);
+      setError('');
+    }).catch(() => listCalculatorQuotes(300).then((data) => {
+      if (!alive) return;
+      setRows((data || []).filter((row) => row.calculator_type === 'board'));
+    }).catch((requestError) => { if (alive) setError(requestError.message); })).finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [refreshToken]);
+  const visible = rows.filter((row) => {
+    if (delivery === 'full_data' && row.input_snapshot?.delivery !== 'full_data') return false;
+    if (delivery === 'standard' && row.input_snapshot?.delivery === 'full_data') return false;
+    if (!search.trim()) return true;
+    const key = `${row.public_code || ''} ${row.customer_name || ''} ${row.project_title || ''} ${row.customer_phone || ''}`;
+    return key.toLowerCase().includes(search.trim().toLowerCase());
+  });
+  if (loading) return <LoadingBlock text="در حال دریافت سفارش‌های برد..."/>;
+  const totalDesign = visible.reduce((sum, row) => sum + Number(row.pricing_snapshot?.design?.price_rial || 0), 0);
+  return <section className="calc-card calc-orders">
+    <div className="calc-card-title"><div><CircuitBoard/><h2>سفارش‌های طراحی برد</h2></div>
+      <div className="calc-toolbar">
+        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="جست‌وجوی کد / مشتری / پروژه"/>
+        <select value={delivery} onChange={(event) => setDelivery(event.target.value)}>
+          <option value="all">همهٔ انواع تحویل</option>
+          <option value="standard">طراحی برای ساخت</option>
+          <option value="full_data">تحویل کامل دیتا</option>
+        </select>
+      </div>
+    </div>
+    <ErrorNotice message={error}/>
+    <div className="calc-board-stats">
+      <div><small>تعداد سفارش برد</small><b>{formatNumber(visible.length)}</b></div>
+      <div><small>جمع قیمت طراحی</small><b>{formatToman(totalDesign)}</b></div>
+      <div><small>تعداد کامل دیتا</small><b>{formatNumber(visible.filter((row) => row.input_snapshot?.delivery === 'full_data').length)}</b></div>
+    </div>
+    <div className="calc-table-scroll"><table className="calc-orders-table">
+      <thead><tr><th>کد / تاریخ</th><th>مشتری / پروژه</th><th>مشخصات الکتریکی</th><th>ابعاد</th><th>ساعت</th><th>قیمت طراحی</th><th>هر عدد</th><th>تحویل</th><th>وضعیت</th></tr></thead>
+      <tbody>{visible.map((row) => {
+        const inputs = row.input_snapshot || {};
+        const power = row.engineering_snapshot?.power || {};
+        const geometry = row.engineering_snapshot?.geometry || {};
+        const outputs = (power.outputs || inputs.outputs || []).map((item) => `${formatNumber(item.voltage_v, 1)}V/${formatNumber(item.current_a, 1)}A${item.isolated ? ' ایزول' : ''}`).join(' · ');
+        return <tr key={row.id}>
+          <td><b>{row.public_code || row.ams_code || '—'}</b><small>{formatJalaliDateTime(row.created_at)}</small></td>
+          <td><b>{row.customer_name || '—'}</b><small>{row.project_title || '—'}</small><small>{row.customer_phone || ''}</small></td>
+          <td><small>{formatNumber(inputs.power_w, 0)} وات · {(inputs.input_type || 'ac').toUpperCase()} {formatNumber(inputs.input_voltage_v, 0)}V</small><small>{outputs || '—'}</small><small>{power.fully_isolated ? 'ایزولهٔ کامل' : 'غیرایزوله'}</small></td>
+          <td><small>{formatNumber(geometry.width_mm, 0)}×{formatNumber(geometry.height_mm, 0)} mm</small><small>{formatNumber(geometry.area_cm2, 1)} cm²{geometry.estimated ? ' (برآوردی)' : ''}</small><small>ارتفاع {formatNumber(geometry.max_component_height_mm, 0)} mm</small></td>
+          <td><small>{formatNumber(row.engineering_snapshot?.hours?.total, 1)} ساعت</small></td>
+          <td><b>{formatToman(row.pricing_snapshot?.design?.price_rial)}</b></td>
+          <td><small>{formatToman(row.pricing_snapshot?.unit?.sale_rial)}</small><small>{formatNumber(row.quantity, 0)} عدد</small></td>
+          <td>{inputs.delivery === 'full_data' ? <span className="calc-status reserved">کامل دیتا</span> : <span className="calc-status calculated">ساخت</span>}</td>
+          <td><span className={`calc-status ${row.status}`}>{STATUS_LABELS[row.status] || row.status}</span></td>
+        </tr>;
+      })}{!visible.length && <tr><td colSpan="9" className="calc-empty">سفارش برد ثبت نشده است.</td></tr>}</tbody>
+    </table></div>
+  </section>;
+}
+
 function ConsumableModal({ mode, onClose, onSaved }) {
   const isTape = mode === 'tape';
   const [data, setData] = useState({ item_code: '', item_name_fa: 'نوار مایلار', item_name_en: 'Mylar Tape', initial_quantity: '', min_stock_threshold: '', price_currency: 'CNY', base_cost_price: '', base_sale_price: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   function patch(key, value) { setData((current) => ({ ...current, [key]: value })); }
+  function patchBoard(key, value) { setBoardConfig((current) => ({ ...current, [key]: Number(value) })); }
+  function patchBoardBoolean(key, value) { setBoardConfig((current) => ({ ...current, [key]: Boolean(value) })); }
+  function patchBoardNested(key, sub, value) { setBoardConfig((current) => ({ ...current, [key]: { ...(current[key] || {}), [sub]: Number(value) } })); }
+  async function submitBoard(event) {
+    event.preventDefault(); setBoardBusy(true); setBoardError('');
+    try { await publishBoardFormula(boardVersionCode, boardConfig, boardNotes); await onSaved(); }
+    catch (requestError) { setBoardError(requestError.message); }
+    finally { setBoardBusy(false); }
+  }
   async function submit(event) {
     event.preventDefault(); setBusy(true); setError('');
     try {
@@ -731,6 +888,12 @@ function ComponentModal({ kind, existing, prefill, catalog, canCreateWarehouse, 
 function FormulaModal({ catalog, onClose, onSaved }) {
   const [settings, setSettings] = useState(null);
   const [versionCode, setVersionCode] = useState('');
+  const [boardVersionCode, setBoardVersionCode] = useState('');
+  const [boardConfig, setBoardConfig] = useState({});
+  const [boardNotes, setBoardNotes] = useState('');
+  const [boardBusy, setBoardBusy] = useState(false);
+  const [boardError, setBoardError] = useState('');
+  const [tab, setTab] = useState('transformer');
   const [notes, setNotes] = useState('');
   const [config, setConfig] = useState({});
   const [busy, setBusy] = useState(false);
@@ -742,11 +905,16 @@ function FormulaModal({ catalog, onClose, onSaved }) {
       const current = data.transformer_formula?.version_code || 'TR-0.1.0';
       setVersionCode(`${current}-R${new Date().toISOString().slice(0, 10).replaceAll('-', '')}`);
       setNotes(data.transformer_formula?.calibration_notes || '');
+      setBoardConfig(data.board_formula?.config || {});
+      const boardCurrent = data.board_formula?.version_code || 'BOARD-1';
+      setBoardVersionCode(`${boardCurrent}-R${new Date().toISOString().slice(0, 10).replaceAll('-', '')}`);
+      setBoardNotes(data.board_formula?.calibration_notes || '');
     }).catch((requestError) => setError(requestError.message));
   }, []);
   function patch(key, value) { setConfig((current) => ({ ...current, [key]: Number(value) })); }
   function patchBoolean(key, value) { setConfig((current) => ({ ...current, [key]: Boolean(value) })); }
   function patchText(key, value) { setConfig((current) => ({ ...current, [key]: value || null })); }
+  function patchNested(key, sub, value) { setConfig((current) => ({ ...current, [key]: { ...(current[key] || {}), [sub]: Number(value) } })); }
   const [consumableCreator, setConsumableCreator] = useState(null);
   const [addedConsumable, setAddedConsumable] = useState(null);
   /* چسب پیش‌فرض: کل قلم‌های فعال انبار (هر واحدی) — همان سیاست mig 152 برای چسب بوبین */
@@ -759,35 +927,89 @@ function FormulaModal({ catalog, onClose, onSaved }) {
     finally { setBusy(false); }
   }
   return <Modal title="نسخه فرمول و هزینه‌های محرمانه" onClose={onClose} wide>
-    {!settings && !error && <LoadingBlock/>}{settings && <form className="calc-component-form" onSubmit={submit}>
+    <div className="calc-tabs calc-formula-tabs">
+      <button type="button" className={tab === 'transformer' ? 'active' : ''} onClick={() => setTab('transformer')}>فرمول ترانس‌پیچی</button>
+      <button type="button" className={tab === 'board' ? 'active' : ''} onClick={() => setTab('board')}>فرمول طراحی برد</button>
+    </div>
+    {!settings && !error && <LoadingBlock/>}{settings && tab === 'transformer' && <form className="calc-component-form" onSubmit={submit}>
       <div className="calc-secret-banner"><ShieldCheck/><span><b>فقط مدیر</b><small>با ثبت، نسخه جدید ساخته می‌شود؛ Snapshot اسناد قبلی تغییر نمی‌کند.</small></span></div>
       <div className="calc-form-section"><h4>هندسه و تولید</h4><div className="calc-form-grid"><Field label="کد نسخه جدید"><input required value={versionCode} onChange={(event) => setVersionCode(event.target.value)}/></Field><Field label="ضریب پرشدگی"><input required type="number" min="0.05" max="1" step="0.01" value={config.packing_factor ?? ''} onChange={(event) => patch('packing_factor', event.target.value)}/></Field><Field label="عایق ثابت بین لایه‌ها (mm)"><input required type="number" min="0" step="0.001" value={config.inter_winding_insulation_mm ?? ''} onChange={(event) => patch('inter_winding_insulation_mm', event.target.value)}/></Field><Field label="سرعت سیم‌پیچی (دور/دقیقه)"><input required type="number" min="1" value={config.winding_speed_turns_per_minute ?? ''} onChange={(event) => patch('winding_speed_turns_per_minute', event.target.value)}/></Field><Field label="ستاپ هر سیم‌پیچ (دقیقه)"><input type="number" min="0" step="0.1" value={config.setup_minutes_per_winding ?? ''} onChange={(event) => patch('setup_minutes_per_winding', event.target.value)}/></Field><Field label="چگالی مس (g/cm³)"><input required type="number" min="0.01" step="0.01" value={config.copper_density_g_cm3 ?? ''} onChange={(event) => patch('copper_density_g_cm3', event.target.value)}/></Field></div></div>
       <div className="calc-form-section"><h4>هزینه و قیمت محرمانه</h4><div className="calc-form-grid"><Field label="سود افزایشی (%)"><input required type="number" min="0" step="0.1" value={config.profit_percent ?? ''} onChange={(event) => patch('profit_percent', event.target.value)}/></Field><Field label="ضریب قیمت نمونه"><input required type="number" min="1" step="0.1" value={config.sample_multiplier ?? ''} onChange={(event) => patch('sample_multiplier', event.target.value)}/></Field><Field label="ستاپ نمونه (ریال)"><input type="number" min="0" step="10000" value={config.sample_setup_rial ?? ''} onChange={(event) => patch('sample_setup_rial', event.target.value)}/></Field><Field label="دستمزد ساعتی (ریال)"><input type="number" min="0" step="10000" value={config.labor_hour_rial ?? ''} onChange={(event) => patch('labor_hour_rial', event.target.value)}/></Field><Field label="سربار (%)"><input type="number" min="0" step="0.1" value={config.overhead_percent ?? ''} onChange={(event) => patch('overhead_percent', event.target.value)}/></Field><Field label="گرد کردن قیمت (ریال)"><input type="number" min="1" step="1000" value={config.price_rounding_rial ?? ''} onChange={(event) => patch('price_rounding_rial', event.target.value)}/></Field><Field label="حوض قلع (ریال)"><input type="number" min="0" step="1000" value={config.solder_cost_rial ?? ''} onChange={(event) => patch('solder_cost_rial', event.target.value)}/></Field><Field label="گرم قلع هر ترانس"><input type="number" min="0" step="0.1" value={config.tin_grams_per_transformer ?? ''} onChange={(event) => patch('tin_grams_per_transformer', event.target.value)}/></Field><Field label="قیمت هر گرم قلع (ریال)"><input type="number" min="0" step="1000" value={config.tin_price_per_g_rial ?? ''} onChange={(event) => patch('tin_price_per_g_rial', event.target.value)}/></Field><Field label="قیمت هر گرم مس (ریال) — جانشین قیمت انبار سیم"><input type="number" min="0" step="1000" value={config.copper_price_per_g_rial ?? ''} onChange={(event) => patch('copper_price_per_g_rial', event.target.value)}/></Field><Field label="شارلاک (ریال)"><input type="number" min="0" step="1000" value={config.varnish_cost_rial ?? ''} onChange={(event) => patch('varnish_cost_rial', event.target.value)}/></Field><Field label="تست (ریال)"><input type="number" min="0" step="1000" value={config.test_cost_rial ?? ''} onChange={(event) => patch('test_cost_rial', event.target.value)}/></Field><Field label="بسته‌بندی (ریال)"><input type="number" min="0" step="1000" value={config.packaging_cost_rial ?? ''} onChange={(event) => patch('packaging_cost_rial', event.target.value)}/></Field><Field label="عملیات گپ (ریال)"><input type="number" min="0" step="1000" value={config.gap_cost_rial ?? ''} onChange={(event) => patch('gap_cost_rial', event.target.value)}/></Field><Field label="یادداشت کالیبراسیون"><input value={notes} onChange={(event) => setNotes(event.target.value)}/></Field></div><small className="calc-form-hint">اگر «گرم قلع هر ترانس» بزرگ‌تر از صفر باشد، هزینه قلع = گرم × قیمت هر گرم محاسبه و مبلغ ثابت «حوض قلع» نادیده گرفته می‌شود. «قیمت هر گرم مس» روی همهٔ سیم‌ها جای قیمت انبار می‌نشیند (صفر = خاموش).</small></div>
       <div className="calc-form-section"><h4>چسب و نوار مایلار (محاسبه‌ای از هندسه)</h4><div className="calc-form-grid"><Field label="قلم پیش‌فرض نوار مایلار (وقتی بوبین انتخابی ندارد)"><WarehouseItemPicker items={tapeChoices} value={config.mylar_tape_warehouse_item_id || ''} onChange={(value) => patchText('mylar_tape_warehouse_item_id', value)} emptyLabel="— قطع از BOM —" unitLabel="کل قلم‌های فعال انبار — هر واحدی قابل انتخاب است"/><button type="button" className="calc-consumable-add" onClick={() => setConsumableCreator('tape')}><Plus/>قلم چسب جدید</button></Field><Field label="دور عایق بعد از هر سیم‌پیچ"><input type="number" min="0" step="1" value={config.insulation_wraps_per_layer ?? ''} onChange={(event) => patch('insulation_wraps_per_layer', event.target.value)}/></Field><Field label="دور چسب دور ترانس نهایی"><input type="number" min="0" step="1" value={config.finishing_tape_wraps ?? ''} onChange={(event) => patch('finishing_tape_wraps', event.target.value)}/></Field><Field label="دور چسب مایلار دور هسته"><input type="number" min="0" step="1" value={config.core_tape_wraps ?? ''} onChange={(event) => patch('core_tape_wraps', event.target.value)}/></Field></div><small className="calc-form-hint">هر بوبین از بخش «مدل‌ها و اتصال انبار» یک قلم چسب (واحد متر) دارد؛ اگر نداشته باشد همین قلم پیش‌فرض مصرف می‌شود. مصرف هر ترانس = دورهای عایق هر سیم‌پیچ + چسب نهایی + چسب دور هسته؛ متر واقعی از قلم همان چسب کسر و به‌سادگی در جمع قیمت می‌آید. قلم‌های انبار با واحد اشتباه (عدد) در لحظهٔ اتصال خودکار به «متر» اصلاح می‌شوند (تا وقتی مصرف نداشته باشند).</small></div>
-      <div className="calc-form-section"><h4>قیمت‌گذاری طراحی برد (محرمانه — قیمت‌ها از همین‌جا خوانده می‌شود)</h4><div className="calc-form-grid">
-        <Field label="قیمت پایه طراحی برد (ریال)"><input required type="number" min="0" step="10000" value={config.board_base_design_rial ?? ''} onChange={(event) => patch('board_base_design_rial', event.target.value)}/></Field>
-        <Field label="هزینه مساحت ۵۱–۱۰۰ cm² (ریال)"><input type="number" min="0" step="10000" value={config.board_area_cost_1_rial ?? ''} onChange={(event) => patch('board_area_cost_1_rial', event.target.value)}/></Field>
-        <Field label="هزینه مساحت ۱۰۱–۲۰۰ cm² (ریال)"><input type="number" min="0" step="10000" value={config.board_area_cost_2_rial ?? ''} onChange={(event) => patch('board_area_cost_2_rial', event.target.value)}/></Field>
-        <Field label="هزینه مساحت بالای ۲۰۰ cm² (ریال)"><input type="number" min="0" step="10000" value={config.board_area_cost_3_rial ?? ''} onChange={(event) => patch('board_area_cost_3_rial', event.target.value)}/></Field>
-        <Field label="هزینه توان ۱۰۱–۳۰۰ وات (ریال)"><input type="number" min="0" step="10000" value={config.board_power_cost_1_rial ?? ''} onChange={(event) => patch('board_power_cost_1_rial', event.target.value)}/></Field>
-        <Field label="هزینه توان ۳۰۱–۷۰۰ وات (ریال)"><input type="number" min="0" step="10000" value={config.board_power_cost_2_rial ?? ''} onChange={(event) => patch('board_power_cost_2_rial', event.target.value)}/></Field>
-        <Field label="هزینه توان بالای ۷۰۰ وات (ریال)"><input type="number" min="0" step="10000" value={config.board_power_cost_3_rial ?? ''} onChange={(event) => patch('board_power_cost_3_rial', event.target.value)}/></Field>
-        <Field label="هزینه هر لایه اضافه برد (ریال)"><input type="number" min="0" step="10000" value={config.board_extra_layer_rial ?? ''} onChange={(event) => patch('board_extra_layer_rial', event.target.value)}/></Field>
-        <Field label="پیچیدگی متوسط (ریال)"><input type="number" min="0" step="10000" value={config.board_complexity_medium_rial ?? ''} onChange={(event) => patch('board_complexity_medium_rial', event.target.value)}/></Field>
-        <Field label="پیچیدگی پیشرفته (ریال)"><input type="number" min="0" step="10000" value={config.board_complexity_advanced_rial ?? ''} onChange={(event) => patch('board_complexity_advanced_rial', event.target.value)}/></Field>
-        <Field label="ویژگی: عایق ایمنی (ریال)"><input type="number" min="0" step="10000" value={config.board_feature_isolation_rial ?? ''} onChange={(event) => patch('board_feature_isolation_rial', event.target.value)}/></Field>
-        <Field label="ویژگی: PFC (ریال)"><input type="number" min="0" step="10000" value={config.board_feature_pfc_rial ?? ''} onChange={(event) => patch('board_feature_pfc_rial', event.target.value)}/></Field>
-        <Field label="ویژگی: کنترل دیجیتال (ریال)"><input type="number" min="0" step="10000" value={config.board_feature_digital_rial ?? ''} onChange={(event) => patch('board_feature_digital_rial', event.target.value)}/></Field>
-        <Field label="ویژگی: ارتباطات (ریال)"><input type="number" min="0" step="10000" value={config.board_feature_communication_rial ?? ''} onChange={(event) => patch('board_feature_communication_rial', event.target.value)}/></Field>
-        <Field label="ویژگی: حفاظت (ریال)"><input type="number" min="0" step="10000" value={config.board_feature_protection_rial ?? ''} onChange={(event) => patch('board_feature_protection_rial', event.target.value)}/></Field>
-        <Field label="ویژگی: EMI (ریال)"><input type="number" min="0" step="10000" value={config.board_feature_emi_rial ?? ''} onChange={(event) => patch('board_feature_emi_rial', event.target.value)}/></Field>
-        <Field label="ویژگی: حرارتی (ریال)"><input type="number" min="0" step="10000" value={config.board_feature_thermal_rial ?? ''} onChange={(event) => patch('board_feature_thermal_rial', event.target.value)}/></Field>
-        <Field label="سود برد (%)" hint="قیمت فروش = بهای برآورد × (۱ + سود) سپس گرد می‌شود"><input required type="number" min="0" step="0.1" value={config.board_profit_percent ?? ''} onChange={(event) => patch('board_profit_percent', event.target.value)}/></Field>
-        <Field label="گرد کردن قیمت برد (ریال)"><input type="number" min="1000" step="1000" value={config.board_price_rounding_rial ?? ''} onChange={(event) => patch('board_price_rounding_rial', event.target.value)}/></Field>
-      </div><small className="calc-form-hint">آستانه‌ها ثابت است: مساحت ۵۰/۱۰۰/۲۰۰ cm²، توان ۱۰۰/۳۰۰/۷۰۰ وات، لایه‌های ۲/۴/۶/۸. سفارش‌های برد مشتریان سایت با همین قیمت‌ها در «سفارش‌های سایت و تولید» با منبع WordPress ثبت می‌شود.</small></div>
       <div className="calc-form-section visibility"><h4>نمایش ریز قیمت‌گذاری در محاسبه‌گر</h4><label className="calc-setting-toggle"><input type="checkbox" checked={Boolean(config.show_internal_pricing_breakdown)} onChange={(event) => patchBoolean('show_internal_pricing_breakdown', event.target.checked)}/><span><b>نمایش تمام هزینه‌ها و محاسبات برای کارکنان مجاز</b><small>در صورت فعال‌بودن، بهای هسته، بوبین، سیم، دستمزد، عملیات، سربار و سود پایین همه محاسبات ترانس نمایش داده می‌شود. این اطلاعات هرگز در خروجی مشتری یا WordPress قرار نمی‌گیرد.</small></span></label></div>
-      <ErrorNotice message={error}/><footer><button type="button" className="calc-secondary" onClick={onClose}>انصراف</button><button type="submit" className="calc-primary" disabled={busy}>{busy ? <RefreshCw className="spin"/> : <Save/>}انتشار نسخه داخلی جدید</button></footer>
-    </form>}
+      <ErrorNotice message={error}/>
+      <footer><button type="button" className="calc-secondary" onClick={onClose}>انصراف</button><button type="submit" className="calc-primary" disabled={busy}>{busy ? <RefreshCw className="spin"/> : <Save/>}انتشار نسخه فرمول ترانس</button></footer>
+      </form>}
+      {tab === 'board' && settings && <form className="calc-component-form" onSubmit={submitBoard}>
+        <div className="calc-secret-banner"><ShieldCheck/><span><b>فقط مدیر</b><small>تغییر این اعداد، قیمت طراحی برد را برای سفارش‌های بعدی عوض می‌کند؛ اسناد قبلی تغییر نمی‌کنند.</small></span></div>
+        <div className="calc-form-section"><h4>نسخهٔ فرمول برد</h4><div className="calc-form-grid">
+          <Field label="کد نسخه جدید"><input required value={boardVersionCode} onChange={(event) => setBoardVersionCode(event.target.value)}/></Field>
+          <Field label="یادداشت کالیبراسیون"><input value={boardNotes} onChange={(event) => setBoardNotes(event.target.value)}/></Field>
+        </div><small className="calc-form-hint">محرمانه: قیمت طراحی = (ساعت مهندسی × نرخ ساعت + فیکسچر + نمونه‌ها) × ضریب ارزش × (۱+سود). در حالت تحویل کامل دیتا یک‌بار × ضریب تحویل می‌شود.</small></div>
+      <div className="calc-form-section"><h4>قیمت‌گذاری طراحی برد — نرخ و ضریب‌ها (محرمانه)</h4><div className="calc-form-grid">
+        <Field label="نرخ ساعت مهندسی (ریال)" hint="ستون اصلی قیمت: ساعت‌های محاسبه‌شده × این نرخ"><input type="number" min="0" step="10000" value={boardConfig.board_rate_hour_rial ?? ''} onChange={(event) => patchBoard('board_rate_hour_rial', event.target.value)}/></Field>
+        <Field label="ضریب ارزش طراحی" hint="بهای خام طراحی × این ضریب (پیش‌فرض ۶)"><input type="number" min="1" step="0.1" value={boardConfig.board_value_factor ?? ''} onChange={(event) => patchBoard('board_value_factor', event.target.value)}/></Field>
+        <Field label="ضریب طراحی نیم‌بهایی" hint="برای حالت «طراحی سفارشی نیم‌بهایی» (پیش‌فرض ۴)"><input type="number" min="0.1" step="0.1" value={boardConfig.board_light_design_factor ?? ''} onChange={(event) => patchBoard('board_light_design_factor', event.target.value)}/></Field>
+        <Field label="ضریب تحویل کامل دیتا و دایاگرام" hint="۱٫۵ = ۵۰٪ بیشتر از حالت عادی"><input type="number" min="1" step="0.1" value={boardConfig.board_full_data_multiplier ?? ''} onChange={(event) => patchBoard('board_full_data_multiplier', event.target.value)}/></Field>
+        <Field label="سود طراحی (%)"><input type="number" min="0" step="0.1" value={boardConfig.board_profit_percent ?? ''} onChange={(event) => patchBoard('board_profit_percent', event.target.value)}/></Field>
+        <Field label="سود تولید هر عدد (%)"><input type="number" min="0" step="0.1" value={boardConfig.board_prod_profit_percent ?? ''} onChange={(event) => patchBoard('board_prod_profit_percent', event.target.value)}/></Field>
+        <Field label="گرد کردن قیمت طراحی (ریال)"><input type="number" min="100000" step="100000" value={boardConfig.board_price_rounding_rial ?? ''} onChange={(event) => patchBoard('board_price_rounding_rial', event.target.value)}/></Field>
+        <Field label="گرد کردن قیمت هر عدد (ریال)"><input type="number" min="1000" step="1000" value={boardConfig.board_unit_rounding_rial ?? ''} onChange={(event) => patchBoard('board_unit_rounding_rial', event.target.value)}/></Field>
+      </div><small className="calc-form-hint">قیمت طراحی = (ساعت مهندسی × نرخ ساعت + فیکسچر + نمونه‌ها) × ضریب ارزش × (۱+سود) و در حالت تحویل کامل دیتا یک‌بار دیگر × ضریب تحویل. قیمت هر عدد = (BOM + مونتاژ) × ضریب پلهٔ تعداد × (۱+سود تولید).</small></div>
+      <div className="calc-form-section"><h4>ساعت مهندسی برد</h4><div className="calc-form-grid">
+        <Field label="پایهٔ پروژه (ساعت)"><input type="number" min="0" step="1" value={boardConfig.board_base_hours ?? ''} onChange={(event) => patchBoard('board_base_hours', event.target.value)}/></Field>
+        <Field label="توان: پایه (ساعت)"><input type="number" min="0" step="1" value={boardConfig.board_power_hours_base ?? ''} onChange={(event) => patchBoard('board_power_hours_base', event.target.value)}/></Field>
+        <Field label="توان: ساعت به ازای هر وات"><input type="number" min="0" step="0.01" value={boardConfig.board_power_hours_per_watt ?? ''} onChange={(event) => patchBoard('board_power_hours_per_watt', event.target.value)}/></Field>
+        <Field label="سقف ساعت توان"><input type="number" min="1" step="1" value={boardConfig.board_power_hours_max ?? ''} onChange={(event) => patchBoard('board_power_hours_max', event.target.value)}/></Field>
+        <Field label="ضریب توپولوژی غیرایزوله"><input type="number" min="0" step="0.05" value={boardConfig.board_topo_non_isolated ?? ''} onChange={(event) => patchBoard('board_topo_non_isolated', event.target.value)}/></Field>
+        <Field label="ضریب ایزوله ≤۱۵۰ وات"><input type="number" min="0" step="0.05" value={boardConfig.board_topo_isolated_small ?? ''} onChange={(event) => patchBoard('board_topo_isolated_small', event.target.value)}/></Field>
+        <Field label="ضریب ایزوله ۱۵۱–۴۰۰ وات"><input type="number" min="0" step="0.05" value={boardConfig.board_topo_isolated_medium ?? ''} onChange={(event) => patchBoard('board_topo_isolated_medium', event.target.value)}/></Field>
+        <Field label="ضریب ایزوله بالای ۴۰۰ وات"><input type="number" min="0" step="0.05" value={boardConfig.board_topo_isolated_large ?? ''} onChange={(event) => patchBoard('board_topo_isolated_large', event.target.value)}/></Field>
+        <Field label="ورودی AC (ساعت)"><input type="number" min="0" step="1" value={boardConfig.board_input_hours_ac ?? ''} onChange={(event) => patchBoard('board_input_hours_ac', event.target.value)}/></Field>
+        <Field label="ورودی DC (ساعت)"><input type="number" min="0" step="1" value={boardConfig.board_input_hours_dc ?? ''} onChange={(event) => patchBoard('board_input_hours_dc', event.target.value)}/></Field>
+        <Field label="ورودی پهن (ساعت اضافه)"><input type="number" min="0" step="1" value={boardConfig.board_input_hours_wide ?? ''} onChange={(event) => patchBoard('board_input_hours_wide', event.target.value)}/></Field>
+        <Field label="هر خروجی اضافه (ساعت)"><input type="number" min="0" step="1" value={boardConfig.board_output_hours_per_extra ?? ''} onChange={(event) => patchBoard('board_output_hours_per_extra', event.target.value)}/></Field>
+        <Field label="هر خروجی ایزوله (ساعت)"><input type="number" min="0" step="1" value={boardConfig.board_output_hours_per_isolated ?? ''} onChange={(event) => patchBoard('board_output_hours_per_isolated', event.target.value)}/></Field>
+        <Field label="هر خروجی پرجریان (ساعت)"><input type="number" min="0" step="1" value={boardConfig.board_output_hours_high_current ?? ''} onChange={(event) => patchBoard('board_output_hours_high_current', event.target.value)}/></Field>
+        <Field label="آستانهٔ جریان بالا (A)"><input type="number" min="1" step="1" value={boardConfig.board_high_current_a ?? ''} onChange={(event) => patchBoard('board_high_current_a', event.target.value)}/></Field>
+        <Field label="چیدمان: مساحت ÷ عدد"><input type="number" min="1" step="1" value={boardConfig.board_layout_area_divisor ?? ''} onChange={(event) => patchBoard('board_layout_area_divisor', event.target.value)}/></Field>
+        <Field label="چیدمان: ضریب"><input type="number" min="0" step="0.1" value={boardConfig.board_layout_multiplier ?? ''} onChange={(event) => patchBoard('board_layout_multiplier', event.target.value)}/></Field>
+        <Field label="اعتبارسنجی و بازبینی (ضریب)"><input type="number" min="1" step="0.05" value={boardConfig.board_validation_factor ?? ''} onChange={(event) => patchBoard('board_validation_factor', event.target.value)}/></Field>
+        <Field label="ذخیرهٔ ریسک (ضریب)"><input type="number" min="0" step="0.05" value={boardConfig.board_risk_factor ?? ''} onChange={(event) => patchBoard('board_risk_factor', event.target.value)}/></Field>
+      </div></div>
+      <div className="calc-form-section"><h4>فیکسچر، نمونه، BOM و مونتاژ برد</h4><div className="calc-form-grid">
+        <Field label="فیکسچر تست پایه (ریال)"><input type="number" min="0" step="100000" value={boardConfig.board_fixture_base_rial ?? ''} onChange={(event) => patchBoard('board_fixture_base_rial', event.target.value)}/></Field>
+        <Field label="فیکسچر به ازای هر خروجی (ریال)"><input type="number" min="0" step="100000" value={boardConfig.board_fixture_per_output_rial ?? ''} onChange={(event) => patchBoard('board_fixture_per_output_rial', event.target.value)}/></Field>
+        <Field label="تعداد نمونهٔ اولیه"><input type="number" min="0" step="1" value={boardConfig.board_samples_count ?? ''} onChange={(event) => patchBoard('board_samples_count', event.target.value)}/></Field>
+        <Field label="ضریب BOM نمونه"><input type="number" min="1" step="0.05" value={boardConfig.board_sample_bom_multiplier ?? ''} onChange={(event) => patchBoard('board_sample_bom_multiplier', event.target.value)}/></Field>
+        <Field label="BOM: پایه (ریال)"><input type="number" min="0" step="100000" value={boardConfig.board_bom_fixed_rial ?? ''} onChange={(event) => patchBoard('board_bom_fixed_rial', event.target.value)}/></Field>
+        <Field label="BOM: به ازای هر وات (ریال)"><input type="number" min="0" step="1000" value={boardConfig.board_bom_per_watt_rial ?? ''} onChange={(event) => patchBoard('board_bom_per_watt_rial', event.target.value)}/></Field>
+        <Field label="ضریب BOM غیرایزوله"><input type="number" min="0" step="0.05" value={boardConfig.board_bom_non_isolated_factor ?? ''} onChange={(event) => patchBoard('board_bom_non_isolated_factor', event.target.value)}/></Field>
+        <Field label="افزایش BOM هر خروجی اضافه"><input type="number" min="0" step="0.01" value={boardConfig.board_bom_per_output ?? ''} onChange={(event) => patchBoard('board_bom_per_output', event.target.value)}/></Field>
+        <Field label="مونتاژ: پایه (ریال)"><input type="number" min="0" step="100000" value={boardConfig.board_assembly_fixed_rial ?? ''} onChange={(event) => patchBoard('board_assembly_fixed_rial', event.target.value)}/></Field>
+        <Field label="مونتاژ: هر قطعه (ریال)"><input type="number" min="0" step="1000" value={boardConfig.board_assembly_per_component_rial ?? ''} onChange={(event) => patchBoard('board_assembly_per_component_rial', event.target.value)}/></Field>
+        <Field label="قطعات: پایه"><input type="number" min="0" step="1" value={boardConfig.board_components_base ?? ''} onChange={(event) => patchBoard('board_components_base', event.target.value)}/></Field>
+        <Field label="قطعات: به ازای هر وات"><input type="number" min="0" step="0.01" value={boardConfig.board_components_per_watt ?? ''} onChange={(event) => patchBoard('board_components_per_watt', event.target.value)}/></Field>
+        <Field label="قطعات: هر خروجی اضافه"><input type="number" min="0" step="1" value={boardConfig.board_components_per_output ?? ''} onChange={(event) => patchBoard('board_components_per_output', event.target.value)}/></Field>
+      </div><small className="calc-form-hint">مقادیر BOM و مونتاژ فقط برای برآورد است؛ قیمت واقعی ساخت بعد از بررسی مهندسی اعلام می‌شود.</small></div>
+      <div className="calc-form-section"><h4>راندمان، تخمین مساحت و پلهٔ تعداد</h4><div className="calc-form-grid">
+        <Field label="راندمان غیرایزوله"><input type="number" min="0.5" max="1" step="0.01" value={boardConfig.board_eta?.non_isolated ?? ''} onChange={(event) => patchBoardNested('board_eta', 'non_isolated', event.target.value)}/></Field>
+        <Field label="راندمان ایزوله ≤۱۰۰ وات"><input type="number" min="0.5" max="1" step="0.01" value={boardConfig.board_eta?.isolated_le_100 ?? ''} onChange={(event) => patchBoardNested('board_eta', 'isolated_le_100', event.target.value)}/></Field>
+        <Field label="راندمان ایزوله ۱۰۱–۳۰۰ وات"><input type="number" min="0.5" max="1" step="0.01" value={boardConfig.board_eta?.isolated_le_300 ?? ''} onChange={(event) => patchBoardNested('board_eta', 'isolated_le_300', event.target.value)}/></Field>
+        <Field label="راندمان ایزوله بالای ۳۰۰ وات"><input type="number" min="0.5" max="1" step="0.01" value={boardConfig.board_eta?.isolated_gt_300 ?? ''} onChange={(event) => patchBoardNested('board_eta', 'isolated_gt_300', event.target.value)}/></Field>
+        <Field label="مساحت: a ایزوله (cm²)"><input type="number" min="0" step="0.1" value={boardConfig.board_area_iso_a ?? ''} onChange={(event) => patchBoard('board_area_iso_a', event.target.value)}/></Field>
+        <Field label="مساحت: b ایزوله"><input type="number" min="0" step="0.1" value={boardConfig.board_area_iso_b ?? ''} onChange={(event) => patchBoard('board_area_iso_b', event.target.value)}/></Field>
+        <Field label="مساحت: a غیرایزوله"><input type="number" min="0" step="0.1" value={boardConfig.board_area_noniso_a ?? ''} onChange={(event) => patchBoard('board_area_noniso_a', event.target.value)}/></Field>
+        <Field label="مساحت: b غیرایزوله"><input type="number" min="0" step="0.1" value={boardConfig.board_area_noniso_b ?? ''} onChange={(event) => patchBoard('board_area_noniso_b', event.target.value)}/></Field>
+        <Field label="نمای توان در تخمین مساحت"><input type="number" min="0.1" max="1.5" step="0.01" value={boardConfig.board_area_power_exponent ?? ''} onChange={(event) => patchBoard('board_area_power_exponent', event.target.value)}/></Field>
+        <Field label="ضریب مساحت DC"><input type="number" min="0" step="0.05" value={boardConfig.board_area_dc_factor ?? ''} onChange={(event) => patchBoard('board_area_dc_factor', event.target.value)}/></Field>
+        <Field label="ضریب مساحت با PFC"><input type="number" min="0" step="0.05" value={boardConfig.board_area_pfc_factor ?? ''} onChange={(event) => patchBoard('board_area_pfc_factor', event.target.value)}/></Field>
+        <Field label="افزایش مساحت هر خروجی اضافه"><input type="number" min="0" step="0.01" value={boardConfig.board_area_per_output ?? ''} onChange={(event) => patchBoard('board_area_per_output', event.target.value)}/></Field>
+      </div><small className="calc-form-hint">پلهٔ تعداد روی قیمت هر عدد ضرب می‌شود: ۱→۱، ۱۰→۰٫۹۶، ۵۰→۰٫۹۰، ۲۰۰→۰٫۸۴، ۱۰۰۰→۰٫۷۸ (در تنظیمات فرمول قابل تغییر است).</small></div>
+      <div className="calc-form-section visibility"><h4>نمایش ریز قیمت‌گذاری در محاسبه‌گر</h4><label className="calc-setting-toggle"><input type="checkbox" checked={Boolean(boardConfig.show_internal_pricing_breakdown)} onChange={(event) => patchBoardBoolean('show_internal_pricing_breakdown', event.target.checked)}/><span><b>نمایش ریز ساعت مهندسی برای کارکنان مجاز</b><small>این اطلاعات هرگز در خروجی مشتری یا WordPress قرار نمی‌گیرد.</small></span></label></div>
+      <ErrorNotice message={boardError}/>
+      <footer><button type="button" className="calc-secondary" onClick={onClose}>انصراف</button><button type="submit" className="calc-primary" disabled={boardBusy}>{boardBusy ? <RefreshCw className="spin"/> : <Save/>}انتشار نسخه فرمول برد</button></footer>
+      </form>}
     {consumableCreator && <ConsumableModal mode={consumableCreator} onClose={() => setConsumableCreator(null)} onSaved={(itemId, meta) => { const kindKey = 'mylar_tape_warehouse_item_id'; setConsumableCreator(null); if (itemId) { patchText(kindKey, itemId); setAddedConsumable({ id: itemId, item_code: meta?.item_code || 'NEW', item_name_fa: meta?.item_name_fa || '', unit: 'متر' }); } }}/>}
   </Modal>;
 }
@@ -848,6 +1070,7 @@ export default function CalculatorModule() {
       {section === 'design' && designer === 'transformer' && <TransformerDesigner catalog={catalog} onQuoteSaved={() => setQuoteRefresh((value) => value + 1)}/>} 
       {section === 'design' && designer === 'board' && <BoardDesigner/>}
       {section === 'orders' && <OrdersView refreshToken={quoteRefresh} hasRole={hasRole}/>} 
+      {section === 'board-orders' && <BoardOrdersView refreshToken={quoteRefresh}/>}
       {section === 'catalog' && <CatalogView catalog={catalog} reload={loadCatalog} hasRole={hasRole}/>} 
     </>}</div>
   </main>;

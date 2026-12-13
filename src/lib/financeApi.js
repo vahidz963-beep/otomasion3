@@ -755,6 +755,10 @@ export async function voidFinancePayment(paymentId, reason = '') {
     const reverseRes = await supabase.rpc('fn_finance_reverse_loan_payment', { p_payment_id: paymentId });
     assertNoError(reverseRes, 'خطا در بازگردانی مانده وام پس از ابطال پرداخت');
   }
+  if (existing.method === 'loan_receipt') {
+    const detachRes = await supabase.rpc('fn_finance_detach_loan_disbursement', { p_payment_id: paymentId });
+    assertNoError(detachRes, 'خطا در آزادسازی واریز وام پس از ابطال');
+  }
 
   await recalculateAffectedFinanceDocuments((oldAllocationsRes.data || []).map((a) => a.document_id));
   return paymentRes.data;
@@ -1170,6 +1174,66 @@ export async function archiveFinanceInvestment(id) {
   return res.data;
 }
 
+// ---------- دارایی‌های ثابت (ماشین‌آلات / وسایل نقلیه / اثاثه) ----------
+export async function createFixedAsset(payload) {
+  const acquisitionMode = payload.acquisition_mode === 'existing_asset' ? 'existing_asset' : 'paid_purchase';
+  const account = payload.account || {};
+  const res = await supabase.rpc('fn_create_fixed_asset', {
+    p_title_fa: payload.title_fa,
+    p_category: payload.category || 'machinery',
+    p_acquisition_mode: acquisitionMode,
+    p_acquisition_date: payload.acquisition_date || new Date().toISOString().slice(0, 10),
+    p_in_service_date: payload.in_service_date || payload.acquisition_date || new Date().toISOString().slice(0, 10),
+    p_cost_rial: Number(payload.cost_rial || 0),
+    p_useful_life_months: Number(payload.useful_life_months || 0),
+    p_accumulated_opening_rial: acquisitionMode === 'existing_asset' ? Number(payload.accumulated_opening_rial || 0) : 0,
+    p_salvage_rial: Number(payload.salvage_rial || 0),
+    p_account_kind: acquisitionMode === 'paid_purchase' ? account.account_kind || null : null,
+    p_account_id: acquisitionMode === 'paid_purchase' ? account.account_id || null : null,
+    p_location: payload.location || null,
+    p_notes: payload.notes || null,
+    p_idempotency_key: payload.idempotency_key || globalThis.crypto?.randomUUID?.() || `fixed-asset-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+  });
+  assertNoError(res, acquisitionMode === 'existing_asset' ? 'خطا در ثبت دارایی از قبل موجود' : 'خطا در ثبت خرید دارایی ثابت');
+  return res.data;
+}
+
+export async function addFixedAssetCapex(assetId, payload) {
+  const account = payload.account || {};
+  const res = await supabase.rpc('fn_add_fixed_asset_capex', {
+    p_asset_id: assetId,
+    p_amount_rial: Number(payload.amount_rial || 0),
+    p_spent_date: payload.spent_date || new Date().toISOString().slice(0, 10),
+    p_account_kind: account.account_kind || null,
+    p_account_id: account.account_id || null,
+    p_notes: payload.notes || null,
+  });
+  assertNoError(res, 'خطا در ثبت اصلاح کلی دارایی');
+  return res.data;
+}
+
+export async function runFixedAssetDepreciation(period) {
+  const res = await supabase.rpc('fn_run_asset_depreciation', {
+    p_period: period || new Date().toISOString().slice(0, 10),
+  });
+  assertNoError(res, 'خطا در اجرای استهلاک دوره');
+  return res.data;
+}
+
+export async function sellFixedAsset(assetId, payload) {
+  const account = payload.account || {};
+  const res = await supabase.rpc('fn_sell_fixed_asset', {
+    p_asset_id: assetId,
+    p_sale_date: payload.sale_date || new Date().toISOString().slice(0, 10),
+    p_sale_amount_rial: Number(payload.sale_amount_rial || 0),
+    p_account_kind: account.account_kind || null,
+    p_account_id: account.account_id || null,
+    p_notes: payload.notes || null,
+  });
+  assertNoError(res, 'خطا در ثبت فروش دارایی ثابت');
+  return res.data;
+}
+
 async function currentFinanceUserId() {
   const { data, error } = await supabase.auth.getUser();
   if (error || !data?.user?.id) throw new Error('نشست کاربر معتبر نیست.');
@@ -1335,6 +1399,54 @@ export async function createFinanceLoan({ loan, installments = [] }) {
   return loanRes.data;
 }
 
+
+// واریز وجه وام: ثبت وام + اقساط + دریافت وجه + سند (Dr بانک/صندوق / Cr 2010) در یک تراکنش.
+// p_disburse=false همان رفتار قدیمی «فقط برنامهٔ اقساط» است — سازگار با جریان قبلی.
+export async function createFinanceLoanWithDisbursement({ loan, disbursement, installments = null }) {
+  const payload = {
+    title_fa: loan.title_fa,
+    lender_name: loan.lender_name,
+    lender_type: loan.lender_type || 'bank',
+    bank_name: loan.bank_name || '',
+    principal_amount: Number(loan.principal_amount || 0),
+    total_payable_amount: Number(loan.total_payable_amount || loan.principal_amount || 0),
+    installment_count: Number(loan.installment_count || 1),
+    installment_interval_months: Number(loan.installment_interval_months || 1),
+    interest_rate: Number(loan.interest_rate || 0),
+    received_date: loan.received_date || new Date().toISOString().slice(0, 10),
+    first_due_date: loan.first_due_date || new Date().toISOString().slice(0, 10),
+    notes: loan.notes || '',
+  };
+  const account = disbursement?.account || {};
+  const res = await supabase.rpc('fn_create_loan_with_disbursement', {
+    p_loan: payload,
+    p_installments: installments,
+    p_disburse: true,
+    p_disbursement_amount: Number(disbursement?.amount || payload.principal_amount || 0),
+    p_disbursement_date: disbursement?.date || payload.received_date,
+    p_account_kind: account.account_kind || null,
+    p_account_id: account.account_id || null,
+    p_idempotency_key: loan.idempotency_key || globalThis.crypto?.randomUUID?.() || `loan-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+  });
+  assertNoError(res, 'خطا در ثبت وام و واریز وجه آن');
+  return res.data;
+}
+
+// واریز بعدی برای وام‌های قدیمی/بدون واریز (backfill): فقط با اقدام صریح کاربر.
+export async function addLoanDisbursement(loanId, payload) {
+  const account = payload.account || {};
+  const res = await supabase.rpc('fn_add_loan_disbursement', {
+    p_loan_id: loanId,
+    p_amount_rial: Number(payload.amount_rial || 0),
+    p_disbursement_date: payload.date || new Date().toISOString().slice(0, 10),
+    p_account_kind: account.account_kind || null,
+    p_account_id: account.account_id || null,
+    p_notes: payload.notes || null,
+    p_idempotency_key: payload.idempotency_key || globalThis.crypto?.randomUUID?.() || `loan-disb-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+  });
+  assertNoError(res, 'خطا در ثبت واریز وام');
+  return res.data;
+}
 
 export async function updateFinanceLoan(loanId, { loan, regenerateInstallments = true }) {
   const rpcRes = await supabase.rpc('fn_finance_update_loan', {
