@@ -403,7 +403,28 @@ assert.match(connectorCss, /font-size:16px/, 'mobile inputs use 16px to prevent 
 assert.match(connectorCss, /@media\(max-width:700px\)\{\s*\.aryaman-calculator/, 'dedicated mobile tuning block exists');
 assert.match(connectorCss, /\.ary-diagram-grid\{grid-template-columns:1fr\}/, 'fill diagrams stack on phones');
 const connectorPhp = readFileSync(new URL('../wordpress/aryaman-calculator-connector/aryaman-calculator-connector.php', import.meta.url), 'utf8');
-assert.match(connectorPhp, /Version: 1\.9\.9/, 'connector bumped to 1.9.9');
+assert.match(connectorPhp, /Version: 1\.9\.13/, 'connector bumped to 1.9.13');
+/* 168: تم یکسان بخش برد با سیم‌پیچی + پیام خطای شبکهٔ قابل‌فهم + multi_out */
+assert.match(connectorJs, /ary-board-section.*ary-legend/s, 'board sections use numbered legends like the winding section');
+assert.match(connectorJs, /\['multi_out',/, 'multi_out feature present on the site form');
+assert.match(connectorJs, /data-board-preview-pdf/, 'preview PDF button on the site board result');
+assert.match(connectorJs, /ساعت مهندسی/, 'site summary shows engineering hours (parity with dashboard)');
+assert.match(connectorPhp, /'multi_out'/, 'multi_out accepted by the PHP whitelist');
+assert.match(connectorPhp, /cURL error 28/, 'network timeout mapped to a readable message');
+assert.match(connectorPhp, /force_ipv4_for_supabase/, 'connector forces IPv4 to supabase.co (Iranian host fix)');
+assert.match(connectorPhp, /CURLOPT_IPRESOLVE/, 'curl IPv4 resolve option set');
+assert.match(connectorPhp, /aryaman_net_test/, 'admin-side network test button exists');
+assert.match(connectorPhp, /aryaman_last_network_error/, 'last network error remembered for admin');
+/* 1.9.13: متن قابل‌فهم برای هر مسیر + کاتالوگ کهنه به‌جای کارت خطا در فرم ترانس */
+assert.match(connectorPhp, /friendly_network_message/, 'shared friendly message helper for every proxy route');
+assert.match(connectorPhp, /aryaman_catalog_stale_v/, 'stale catalog kept for 7 days');
+assert.match(connectorPhp, /X-Aryaman-Catalog-Stale/, 'stale catalog response is flagged');
+assert.match(connectorJs, /data-ary-retry/, 'transformer load error offers a retry button');
+assert.match(connectorJs, /renderCatalogError/, 'catalog failure renders a readable card');
+assert.match(connectorJs, /catalog_stale/, 'site shows the stale-catalog notice');
+assert.match(connectorJs, /جزئیات فنی/, 'raw cURL text hidden behind technical details');
+assert.doesNotMatch(connectorJs, /root\.innerHTML = `<div class="ary-disabled"><b>محاسبه‌گر عمومی در دسترس نیست/, 'raw cURL error card removed');
+
 assert.match(connectorPhp, /aryaman-stock-icon-js/, 'js fallback that strips theme stock icons');
 assert.match(connectorPhp, /sync_connection_product_stock/, 'product stock meta synced to instock');
 assert.match(connectorPhp, /force_availability_text/, 'availability text forced to in-stock');
@@ -442,7 +463,8 @@ assert.match(connectorPhp, /if \(function_exists\('wc_load_cart'\)\) wc_load_car
 assert.match(connectorPhp, /!WC\(\)->cart\) return new WP_Error\('cart_unavailable'/, 'cart route: null-cart guard (no fatal)');
 assert.match(connectorPhp, /catch \(Throwable \$e\)/, 'cart route: Throwable isolation');
 const bridgePhp = readFileSync(new URL('../wordpress/aryaman-warehouse-bridge/aryaman-warehouse-bridge.php', import.meta.url), 'utf8');
-assert.match(bridgePhp, /Version: 1\.2\.0/, 'warehouse bridge bumped to 1.2.0');
+assert.match(bridgePhp, /Version: 1\.2\.1/, 'warehouse bridge bumped to 1.2.1');
+assert.match(bridgePhp, /force_ipv4_for_supabase/, 'warehouse bridge also forces IPv4');
 assert.match(bridgePhp, /add_inventory_column/, 'the products list gains an inventory-link status column');
 assert.match(bridgePhp, /search_products_by_item_code/, 'the products list is searchable by warehouse item code');
 assert.match(bridgePhp, /effective_sale_price/, 'full sync pulls the sale price from the inventory catalog');

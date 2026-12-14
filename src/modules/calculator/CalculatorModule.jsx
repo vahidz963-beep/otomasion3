@@ -44,10 +44,11 @@ import {
   releaseCalculatorQuote,
   reserveCalculatorQuote,
   saveCalculatorComponent,
+  setCalculatorPublicBoardFlag,
   setCalculatorPublicFlag,
 } from '../../lib/calculatorApi';
 import { buildPinDiagramSvg, buildWindowFillSvg } from './calculatorVisuals';
-import { openTransformerPdfReport } from './calculatorReports';
+import { openBoardPdfReport, openTransformerPdfReport } from './calculatorReports';
 import './CalculatorModule.css';
 
 const DEFAULT_WINDINGS = [
@@ -488,23 +489,24 @@ function TransformerDesigner({ catalog, onQuoteSaved }) {
 
   </div>;
 }
-
 function BoardDesigner() {
   const emptyOutput = { voltage_v: 12, current_a: 5, isolated: true };
   const [form, setForm] = useState({
     project_title: '', power_w: 100, input_type: 'ac', input_voltage_v: 220, input_current_a: '',
     input_isolated: true, wide_input: false, outputs: [emptyOutput], layers: 2,
-    width_mm: '', height_mm: '', max_component_height_mm: '', board_shape: 'rect',
-    delivery: 'standard', features: ['protect', 'emi'],
+    width_mm: '', height_mm: '', max_component_height_mm: 30, board_shape: 'rect',
+    delivery: 'standard', features: ['protect', 'emi'], quantity: 10,
   });
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /* برچسب ویژگی‌ها دقیقاً همان متن سایت است تا کاربر در دو محیط یک چیز ببیند */
   const features = [
-    ['pfc', 'PFC'], ['sync', 'یکسوسازی سنکرون'], ['digital', 'کنترل دیجیتال'], ['comm', 'ارتباطی'],
-    ['protect', 'حفاظت‌ها'], ['input_ovp', 'حفاظت ولتاژ ورودی'], ['emi', 'فیلتر EMI'], ['thermal', 'حرارتی'],
-    ['cc_ctrl', 'کنترل جریان خروجی'], ['lownoise', 'نویز و ریپل پایین'], ['adj_vout', 'ولتاژ قابل تنظیم'],
-    ['battery', 'شارژر باتری'], ['display', 'نمایشگر'],
+    ['pfc', 'اصلاح ضریب توان (PFC)'], ['sync', 'یکسوسازی سنکرون'], ['digital', 'کنترل دیجیتال / میکرو'],
+    ['comm', 'ارتباطی (RS485/CAN/Modbus)'], ['protect', 'حفاظت‌ها (OVP/OCP/OTP/SCP)'], ['input_ovp', 'حفاظت ولتاژ ورودی'],
+    ['emi', 'فیلتر EMI'], ['thermal', 'طراحی حرارتی'], ['cc_ctrl', 'کنترل جریان خروجی (CC)'],
+    ['lownoise', 'دقت بالا در نویز و ریپل'], ['adj_vout', 'ولتاژ خروجی قابل تنظیم'], ['multi_out', 'چند خروجی (۲ و بیشتر)'],
+    ['battery', 'شارژر باتری'], ['display', 'نمایشگر / رابط کاربری'],
   ];
   const outputPower = form.outputs.reduce((sum, row) => sum + (Number(row.voltage_v) || 0) * (Number(row.current_a) || 0), 0);
   function patchOutput(index, key, value) {
@@ -516,6 +518,9 @@ function BoardDesigner() {
   function removeOutput(index) {
     setForm((current) => ({ ...current, outputs: current.outputs.filter((_, i) => i !== index) }));
   }
+  function toggleFeature(key, checked) {
+    setForm((current) => ({ ...current, features: checked ? [...current.features, key] : current.features.filter((item) => item !== key) }));
+  }
   async function submit() {
     setBusy(true); setError('');
     try {
@@ -525,8 +530,8 @@ function BoardDesigner() {
         width_mm: Number(form.width_mm) || 0, height_mm: Number(form.height_mm) || 0,
         max_component_height_mm: Number(form.max_component_height_mm) || 0,
         input_current_a: Number(form.input_current_a) || 0,
+        quantity: Math.max(1, Number(form.quantity) || 1),
         outputs: form.outputs.map((row) => ({ voltage_v: Number(row.voltage_v) || 0, current_a: Number(row.current_a) || 0, isolated: Boolean(row.isolated) })),
-        quantity: 1,
       };
       const response = await calculateBoard(payload);
       setResult(response.result || response);
@@ -535,62 +540,115 @@ function BoardDesigner() {
   const r = result?.result || result;
   return <section className="calc-card calc-board">
     <div className="calc-card-title"><div><CircuitBoard/><h2>طراحی برد — برآورد مهندسی</h2></div><span className="calc-sync-badge"><ShieldCheck/>محاسبه سمت سرور</span></div>
-    <div className="calc-form-grid board">
-      <Field label="عنوان پروژه" className="span-2"><input value={form.project_title} onChange={(event) => setForm({ ...form, project_title: event.target.value })}/></Field>
-      <Field label="توان مبدل (W)" hint="اگر خالی بماند، جمع توان خروجی‌ها ملاک است">
-        <input type="number" min="0" value={form.power_w} onChange={(event) => setForm({ ...form, power_w: event.target.value })}/>
-      </Field>
-      <Field label="نوع ورودی">
-        <select value={form.input_type} onChange={(event) => setForm({ ...form, input_type: event.target.value, input_voltage_v: event.target.value === 'ac' ? 220 : 24 })}>
-          <option value="ac">AC (برق شهر)</option><option value="dc">DC</option>
-        </select>
-      </Field>
-      <Field label="ولتاژ ورودی (V)"><input type="number" min="0" value={form.input_voltage_v} onChange={(event) => setForm({ ...form, input_voltage_v: event.target.value })}/></Field>
-      <Field label="جریان ورودی (A) — اختیاری" hint="خالی = محاسبهٔ خودکار از توان و راندمان"><input type="number" min="0" step="0.01" value={form.input_current_a} onChange={(event) => setForm({ ...form, input_current_a: event.target.value })}/></Field>
-      <Field label="ایزولاسیون ورودی">
-        <select value={form.input_isolated ? 'yes' : 'no'} onChange={(event) => setForm({ ...form, input_isolated: event.target.value === 'yes' })}>
-          <option value="yes">ایزوله</option><option value="no">غیرایزوله</option>
-        </select>
-      </Field>
-      <Field label="ورودی پهن (۸۵–۲۶۵V)"><label className="calc-setting-toggle"><input type="checkbox" checked={form.wide_input} onChange={(event) => setForm({ ...form, wide_input: event.target.checked })}/><span><b>{form.wide_input ? 'فعال' : 'خاموش'}</b></span></label></Field>
-      <Field label="لایه PCB"><select value={form.layers} onChange={(event) => setForm({ ...form, layers: Number(event.target.value) })}>{[2, 4, 6, 8].map((item) => <option key={item}>{item}</option>)}</select></Field>
-      <Field label="عرض برد (mm) — اختیاری"><input type="number" min="0" value={form.width_mm} onChange={(event) => setForm({ ...form, width_mm: event.target.value })}/></Field>
-      <Field label="ارتفاع برد (mm) — اختیاری"><input type="number" min="0" value={form.height_mm} onChange={(event) => setForm({ ...form, height_mm: event.target.value })}/></Field>
-      <Field label="حداکثر ارتفاع قطعات (mm)"><input type="number" min="0" value={form.max_component_height_mm} onChange={(event) => setForm({ ...form, max_component_height_mm: event.target.value })}/></Field>
-      <Field label="شکل برد"><select value={form.board_shape} onChange={(event) => setForm({ ...form, board_shape: event.target.value })}><option value="rect">مستطیل</option><option value="square">مربع</option></select></Field>
-      <Field label="نوع تحویل" hint="تحویل کامل دیتا و دایاگرام = ضریب ۱٫۵">
-        <select value={form.delivery} onChange={(event) => setForm({ ...form, delivery: event.target.value })}>
-          <option value="standard">طراحی برای ساخت (عادی)</option><option value="full_data">تحویل کامل دیتا و دایاگرام</option>
-        </select>
-      </Field>
+    <div className="calc-design-layout">
+      <div className="calc-site-head"><span className="calc-site-num">۱</span><div><h3>اطلاعات سفارش و مشتری</h3><small>عنوان پروژه، تعداد و مشخصات تماس — برای ثبت سفارش و سند نهایی</small></div></div>
+      <div className="calc-form-grid">
+        <Field label="عنوان پروژه" className="span-2"><input value={form.project_title} onChange={(event) => setForm({ ...form, project_title: event.target.value })}/></Field>
+        <Field label="تعداد سفارش (عدد)" hint="قیمت هر عدد با پلهٔ تعداد کم می‌شود"><input type="number" min="1" max="9999" value={form.quantity} onChange={(event) => setForm({ ...form, quantity: event.target.value })}/></Field>
+        <Field label="نام مشتری"><input value={form.customer_name || ''} onChange={(event) => setForm({ ...form, customer_name: event.target.value })}/></Field>
+        <Field label="شماره تماس"><input value={form.customer_phone || ''} onChange={(event) => setForm({ ...form, customer_phone: event.target.value })}/></Field>
+        <Field label="ایمیل (اختیاری)"><input type="email" value={form.customer_email || ''} onChange={(event) => setForm({ ...form, customer_email: event.target.value })}/></Field>
+      </div>
+
+      <div className="calc-site-head second"><span className="calc-site-num">۲</span><div><h3>ورودی و خروجی‌ها</h3><small>توان مبدل، نوع ورودی (AC یا DC) و خروجی‌های مورد نیاز — جمع توان خروجی: {formatNumber(outputPower, 1)} وات</small></div></div>
+      <div className="calc-form-grid">
+        <Field label="توان مبدل (W)" hint="اگر خالی بماند، جمع توان خروجی‌ها ملاک است">
+          <input type="number" min="0" value={form.power_w} onChange={(event) => setForm({ ...form, power_w: event.target.value })}/>
+        </Field>
+        <Field label="نوع ورودی">
+          <div className="calc-mode-switch calc-board-swtabs">
+            <button type="button" className={form.input_type === 'ac' ? 'active' : ''} onClick={() => setForm({ ...form, input_type: 'ac', input_voltage_v: 220 })}>AC ⚡</button>
+            <button type="button" className={form.input_type === 'dc' ? 'active' : ''} onClick={() => setForm({ ...form, input_type: 'dc', input_voltage_v: 24 })}>DC 🔋</button>
+          </div>
+        </Field>
+        <Field label="ولتاژ ورودی (V)"><input type="number" min="0" value={form.input_voltage_v} onChange={(event) => setForm({ ...form, input_voltage_v: event.target.value })}/></Field>
+        <Field label="جریان ورودی (A) — اختیاری" hint="خالی = محاسبهٔ خودکار از توان و راندمان"><input type="number" min="0" step="0.01" value={form.input_current_a} onChange={(event) => setForm({ ...form, input_current_a: event.target.value })}/></Field>
+        <Field label="ایزولاسیون ورودی">
+          <select value={form.input_isolated ? 'yes' : 'no'} onChange={(event) => setForm({ ...form, input_isolated: event.target.value === 'yes' })}>
+            <option value="yes">ایزوله</option><option value="no">غیرایزوله</option>
+          </select>
+        </Field>
+        <Field label="ورودی پهن (۸۵–۲۶۵V)"><label className="calc-setting-toggle"><input type="checkbox" checked={form.wide_input} onChange={(event) => setForm({ ...form, wide_input: event.target.checked })}/><span><b>{form.wide_input ? 'فعال' : 'خاموش'}</b></span></label></Field>
+        <Field label="تعداد لایه PCB"><select value={form.layers} onChange={(event) => setForm({ ...form, layers: Number(event.target.value) })}>{[2, 4, 6, 8].map((item) => <option key={item} value={item}>{formatNumber(item)} لایه</option>)}</select></Field>
+      </div>
+      <div className="calc-board-outputs">
+        <div className="calc-board-outputs-head"><b>خروجی‌ها</b><span className="calc-form-hint">جمع توان خروجی: {formatNumber(outputPower, 1)} وات</span><button type="button" className="calc-secondary" onClick={addOutput}><Plus/>افزودن خروجی</button></div>
+        {form.outputs.map((row, index) => (
+          <div className="calc-board-output-row" key={index}>
+            <span className="calc-board-output-index">{formatNumber(index + 1)}</span>
+            <label>ولتاژ (V)<input type="number" min="0" step="0.1" value={row.voltage_v} onChange={(event) => patchOutput(index, 'voltage_v', event.target.value)}/></label>
+            <label>جریان (A)<input type="number" min="0" step="0.1" value={row.current_a} onChange={(event) => patchOutput(index, 'current_a', event.target.value)}/></label>
+            <label className="calc-check"><input type="checkbox" checked={row.isolated} onChange={(event) => patchOutput(index, 'isolated', event.target.checked)}/><span>ایزول کامل</span></label>
+            <button type="button" className="calc-icon-btn" onClick={() => removeOutput(index)} disabled={form.outputs.length <= 1}><Trash2/></button>
+          </div>
+        ))}
+      </div>
+
+      <div className="calc-site-head second"><span className="calc-site-num">۳</span><div><h3>ابعاد و شکل کار</h3><small>عرض و ارتفاع خالی = برآورد خودکار از توان و راندمان</small></div></div>
+      <div className="calc-form-grid">
+        <Field label="عرض برد (mm) — اختیاری"><input type="number" min="0" value={form.width_mm} onChange={(event) => setForm({ ...form, width_mm: event.target.value })}/></Field>
+        <Field label="ارتفاع برد (mm) — اختیاری"><input type="number" min="0" value={form.height_mm} onChange={(event) => setForm({ ...form, height_mm: event.target.value })}/></Field>
+        <Field label="حداکثر ارتفاع قطعات (mm)"><input type="number" min="0" value={form.max_component_height_mm} onChange={(event) => setForm({ ...form, max_component_height_mm: event.target.value })}/></Field>
+        <Field label="شکل برد"><select value={form.board_shape} onChange={(event) => setForm({ ...form, board_shape: event.target.value })}><option value="rect">مستطیل</option><option value="square">مربع</option></select></Field>
+        <Field label="نوع تحویل" hint="تحویل کامل دیتا و دایاگرام = ضریب ۱٫۵">
+          <select value={form.delivery} onChange={(event) => setForm({ ...form, delivery: event.target.value })}>
+            <option value="standard">طراحی برای ساخت (عادی)</option><option value="full_data">تحویل کامل دیتا و دایاگرام</option>
+          </select>
+        </Field>
+      </div>
+
+      <div className="calc-site-head second"><span className="calc-site-num">۴</span><div><h3>ویژگی‌های پاور</h3><small>هر ویژگی ساعت مهندسی و تعداد قطعات را بالا می‌برد</small></div></div>
+      <div className="calc-feature-grid">{features.map(([key, label]) => <label key={key}><input type="checkbox" checked={form.features.includes(key)} onChange={(event) => toggleFeature(key, event.target.checked)}/><span>{label}</span></label>)}</div>
+
+      <ErrorNotice message={error}/>
+      <button type="button" className="calc-primary calc-run" onClick={submit} disabled={busy}>{busy ? <RefreshCw className="spin"/> : <Calculator/>}محاسبه و ثبت برآورد</button>
     </div>
-    <div className="calc-board-outputs">
-      <div className="calc-board-outputs-head"><b>خروجی‌ها</b><span className="calc-form-hint">جمع توان خروجی: {formatNumber(outputPower, 1)} وات</span><button type="button" className="calc-secondary" onClick={addOutput}><Plus/>افزودن خروجی</button></div>
-      {form.outputs.map((row, index) => (
-        <div className="calc-board-output-row" key={index}>
-          <span className="calc-board-output-index">{formatNumber(index + 1)}</span>
-          <label>ولتاژ (V)<input type="number" min="0" step="0.1" value={row.voltage_v} onChange={(event) => patchOutput(index, 'voltage_v', event.target.value)}/></label>
-          <label>جریان (A)<input type="number" min="0" step="0.1" value={row.current_a} onChange={(event) => patchOutput(index, 'current_a', event.target.value)}/></label>
-          <label className="calc-check"><input type="checkbox" checked={row.isolated} onChange={(event) => patchOutput(index, 'isolated', event.target.checked)}/><span>ایزول کامل</span></label>
-          <button type="button" className="calc-icon-btn" onClick={() => removeOutput(index)} disabled={form.outputs.length <= 1}><Trash2/></button>
-        </div>
-      ))}
+    {r && <>
+    <div className="calc-result-category summary">
+      <div className="calc-category-title"><span>۱</span><div><h3>خلاصه برآورد برد</h3><small>همان چیزی که به مشتری نشان داده می‌شود</small></div></div>
+      <div className="calc-summary-grid">
+        <div><small>مساحت / ابعاد</small><b>{formatNumber(r.geometry?.area_cm2, 1)} cm² — {formatNumber(r.geometry?.width_mm, 0)}×{formatNumber(r.geometry?.height_mm, 0)} mm{r.geometry?.estimated ? ' (برآوردی)' : ''}</b></div>
+        <div><small>ساعت مهندسی</small><b>{formatNumber(r.hours?.total, 1)} ساعت</b></div>
+        <div><small>قیمت طراحی{r.delivery === 'full_data' ? ' (تحویل کامل دیتا)' : ''}</small><b>{formatToman(r.design?.price_rial)}</b></div>
+        <div><small>قیمت هر عدد</small><b>{formatToman(r.unit?.sale_rial)}</b></div>
+        <div><small>تعداد سفارش</small><b>{formatNumber(r.sale?.quantity, 0)} عدد</b></div>
+        <div className="total"><small>جمع برآورد</small><strong>{formatToman(r.sale?.total_sale_rial)}</strong></div>
+      </div>
     </div>
-    <div className="calc-feature-grid">{features.map(([key, label]) => <label key={key}><input type="checkbox" checked={form.features.includes(key)} onChange={(event) => setForm({ ...form, features: event.target.checked ? [...form.features, key] : form.features.filter((item) => item !== key) })}/><span>{label}</span></label>)}</div>
-    <ErrorNotice message={error}/>
-    <button type="button" className="calc-primary" onClick={submit} disabled={busy}>{busy ? <RefreshCw className="spin"/> : <Calculator/>}محاسبه و ثبت برآورد</button>
-    {r && <div className="calc-board-result">
-      <div><small>مساحت / ابعاد</small><b>{formatNumber(r.geometry?.area_cm2, 1)} cm² — {formatNumber(r.geometry?.width_mm, 0)}×{formatNumber(r.geometry?.height_mm, 0)} mm{r.geometry?.estimated ? ' (برآوردی)' : ''}</b></div>
-      <div><small>ساعت مهندسی</small><b>{formatNumber(r.hours?.total, 1)} ساعت</b></div>
-      <div><small>قیمت طراحی {r.delivery === 'full_data' ? '(تحویل کامل دیتا)' : ''}</small><b>{formatToman(r.design?.price_rial)}</b></div>
-      <div><small>قیمت هر عدد</small><b>{formatToman(r.unit?.sale_rial)}</b></div>
-      <div className="total"><small>جمع برآورد</small><strong>{formatToman(r.sale?.total_sale_rial)}</strong></div>
-      {(r.lines || []).map((line) => <p key={line.key}><span>{line.label}</span><b>{formatToman(line.amount_rial)}</b></p>)}
-      {(r.warnings || []).map((warning, index) => <p key={index} className="calc-warning-line"><span>{warning}</span></p>)}
-    </div>}
+    <div className="calc-result-category technical">
+      <div className="calc-category-title"><span>۲</span><div><h3>مشخصات فنی و ریز برآورد</h3><small>مبنای محاسبه و اجزای قیمت</small></div></div>
+      <div className="calc-form-grid">
+        <Field label="توان و ورودی"><b className="calc-readonly-value">{formatNumber(r.power?.declared_power_w, 0)} وات · {(r.power?.input_type || 'ac').toUpperCase()} {formatNumber(r.power?.input_voltage_v, 0)}V</b></Field>
+        <Field label="جریان ورودی"><b className="calc-readonly-value">{formatNumber(r.power?.input_current_a, 2)} A ({r.power?.input_current_source === 'customer' ? 'ورودی مشتری' : 'محاسبه‌شده'})</b></Field>
+        <Field label="ایزولاسیون"><b className="calc-readonly-value">{r.power?.fully_isolated ? 'کامل ایزوله' : 'غیرایزوله / ناقص'}</b></Field>
+        <Field label="تعداد لایه"><b className="calc-readonly-value">{formatNumber(r.layers, 0)} لایه</b></Field>
+        <Field label="حداکثر ارتفاع قطعات"><b className="calc-readonly-value">{formatNumber(r.geometry?.max_component_height_mm, 0)} mm</b></Field>
+        <Field label="نوع تحویل"><b className="calc-readonly-value">{r.delivery === 'full_data' ? 'تحویل کامل دیتا و دایاگرام' : 'طراحی برای ساخت'}</b></Field>
+      </div>
+      <div className="calc-table-scroll" style={{ marginTop: 12 }}>
+        <table className="calc-orders-table" style={{ minWidth: 0 }}>
+          <thead><tr><th>شرح</th><th>مبلغ برآورد</th></tr></thead>
+          <tbody>
+            {(r.lines || []).map((line) => <tr key={line.key}><td>{line.label}</td><td><b>{formatToman(line.amount_rial)}</b></td></tr>)}
+            <tr><td><b>جمع کل پروژه</b></td><td><b>{formatToman(r.sale?.total_sale_rial)}</b></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {(r.warnings || []).length > 0 && <div className="calc-inline-warning"><AlertTriangle/><div>{r.warnings.map((warning, index) => <p key={index} style={{ margin: '0 0 4px' }}>{warning}</p>)}</div></div>}
+    <div className="calc-result-actions">
+      <button type="button" className="calc-secondary" onClick={() => openBoardPdfReport({
+        code: result?.quote?.public_code || 'PREVIEW',
+        projectTitle: form.project_title || '',
+        customerName: form.customer_name || '',
+        customerPhone: form.customer_phone || '',
+        model: { ...form, quantity: Number(form.quantity) || 1 },
+        result: r,
+      })}><Printer/>دریافت PDF برآورد</button>
+    </div>
+    </>}
   </section>;
 }
-
 function SavedQuoteReportModal({ quote, onClose, canConvert = false, onConverted }) {
   const [convertBusy, setConvertBusy] = useState(false);
   const [convertError, setConvertError] = useState('');
@@ -607,9 +665,22 @@ function SavedQuoteReportModal({ quote, onClose, canConvert = false, onConverted
   const publicResult = quote.public_result_snapshot || {};
   if (quote.calculator_type === 'board') {
     const openBoardReport = () => {
-      const lines = (engineering.lines || []).map((line) => `<tr><td>${htmlEscape(line.label)}</td><td>${formatToman(line.amount_rial)}</td></tr>`).join('');
-      const html = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>${htmlEscape(quote.public_code)}</title><style>${buildAryamanFontFaceCss()}@page{size:A4;margin:15mm}body{font-family:${ARYAMAN_FONT_FAMILY_CSS};font-synthesis:none;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;color:#142b45}.head{border-bottom:3px solid #d6a31b;padding-bottom:12px}.head h1{margin:0}.code{color:#a8672e;font-weight:900}table{width:100%;border-collapse:collapse;margin-top:20px}td{border:1px solid #dfe4e7;padding:9px}.total{margin-top:20px;background:#10243d;color:#fff;padding:15px;border-radius:10px}.total b{color:#f8d348;font-size:20px}</style></head><body><header class="head"><h1>گزارش برآورد طراحی برد</h1><p>${htmlEscape(quote.project_title || '—')} · <span class="code">${htmlEscape(quote.public_code)}</span></p></header><table><tbody>${lines}</tbody></table><div class="total">جمع برآورد: <b>${formatToman(publicResult.total_sale_rial)}</b></div><script>window.onload=()=>window.print()</script></body></html>`;
-      const blob = new Blob([html], { type: 'text/html;charset=utf-8' }); const url = URL.createObjectURL(blob); const win = window.open(url, '_blank'); if (!win) { const link = document.createElement('a'); link.href = url; link.download = `board-${quote.public_code}.html`; link.click(); } window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+      openBoardPdfReport({
+        code: quote.public_code,
+        projectTitle: quote.project_title || '',
+        customerName: quote.customer_name || '',
+        customerPhone: quote.customer_phone || '',
+        model: input,
+        result: {
+          ...publicResult,
+          lines: engineering.lines || publicResult.lines || [],
+          geometry: engineering.geometry || publicResult.geometry || {},
+          hours: engineering.hours || {},
+          power: engineering.power || {},
+          features: engineering.features || [],
+          layers: engineering.layers,
+        },
+      });
     };
     return <Modal title={`گزارش ${quote.public_code}`} onClose={onClose}><div className="calc-saved-report"><div className="calc-board-result"><div><small>پروژه</small><b>{quote.project_title || '—'}</b></div><div><small>مساحت</small><b>{formatNumber(engineering.area_cm2)} cm²</b></div><div className="total"><small>جمع برآورد</small><strong>{formatToman(publicResult.total_sale_rial)}</strong></div>{(engineering.lines || []).map((line) => <p key={line.key}><span>{line.label}</span><b>{formatToman(line.amount_rial)}</b></p>)}</div><div className="calc-report-actions"><button onClick={openBoardReport}><Printer/>چاپ گزارش برآورد</button></div></div></Modal>;
   }
@@ -694,6 +765,42 @@ function BoardOrdersView({ refreshToken }) {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [delivery, setDelivery] = useState('all');
+  const [detail, setDetail] = useState(null);
+  const [detailBusy, setDetailBusy] = useState('');
+  /* جزئیات کامل یک سفارش برد: از همان تابع سند محاسبه خوانده می‌شود تا PDF و
+     نمایش کامل با داده‌های واقعی ساخته شود. */
+  async function openDetail(row) {
+    setDetailBusy(row.id); setError('');
+    try { setDetail(await getCalculatorQuote(row.id, true)); }
+    catch (requestError) { setError(requestError.message); }
+    finally { setDetailBusy(''); }
+  }
+  function printRow(row) {
+    const inputs = row.input_snapshot || row.inputs || {};
+    const engineering = row.engineering_snapshot || {};
+    openBoardPdfReport({
+      code: row.public_code || row.ams_code || '—',
+      projectTitle: row.project_title || inputs.project_title || '',
+      customerName: row.customer_name || '',
+      customerPhone: row.customer_phone || '',
+      model: { ...inputs, quantity: Number(row.quantity || inputs.quantity || 1) },
+      result: {
+        ...(row.public_result_snapshot || {}),
+        ...(row.pricing_snapshot || {}),
+        lines: engineering.lines || row.public_result_snapshot?.lines || [],
+        geometry: engineering.geometry || row.geometry || {},
+        hours: engineering.hours || row.hours || {},
+        power: engineering.power || {},
+        features: engineering.features || [],
+        layers: engineering.layers,
+        delivery: inputs.delivery,
+        sale: row.pricing_snapshot?.sale || { total_sale_rial: Number(row.total_sale_rial || 0), quantity: Number(row.quantity || 1), unit_sale_rial: row.pricing_snapshot?.unit?.sale_rial },
+        design: row.pricing_snapshot?.design || row.design || {},
+        unit: row.pricing_snapshot?.unit || row.unit || {},
+        total_sale_rial: row.total_sale_rial || row.public_result_snapshot?.total_sale_rial,
+      },
+    });
+  }
   useEffect(() => {
     let alive = true;
     setLoading(true);
@@ -717,7 +824,7 @@ function BoardOrdersView({ refreshToken }) {
   });
   if (loading) return <LoadingBlock text="در حال دریافت سفارش‌های برد..."/>;
   const totalDesign = visible.reduce((sum, row) => sum + Number(row.pricing_snapshot?.design?.price_rial || 0), 0);
-  return <section className="calc-card calc-orders">
+  return <><section className="calc-card calc-orders">
     <div className="calc-card-title"><div><CircuitBoard/><h2>سفارش‌های طراحی برد</h2></div>
       <div className="calc-toolbar">
         <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="جست‌وجوی کد / مشتری / پروژه"/>
@@ -735,7 +842,7 @@ function BoardOrdersView({ refreshToken }) {
       <div><small>تعداد کامل دیتا</small><b>{formatNumber(visible.filter((row) => row.input_snapshot?.delivery === 'full_data').length)}</b></div>
     </div>
     <div className="calc-table-scroll"><table className="calc-orders-table">
-      <thead><tr><th>کد / تاریخ</th><th>مشتری / پروژه</th><th>مشخصات الکتریکی</th><th>ابعاد</th><th>ساعت</th><th>قیمت طراحی</th><th>هر عدد</th><th>تحویل</th><th>وضعیت</th></tr></thead>
+      <thead><tr><th>کد / تاریخ</th><th>مشتری / پروژه</th><th>مشخصات الکتریکی</th><th>ابعاد</th><th>ساعت</th><th>قیمت طراحی</th><th>هر عدد</th><th>تحویل</th><th>وضعیت</th><th>عملیات</th></tr></thead>
       <tbody>{visible.map((row) => {
         const inputs = row.input_snapshot || {};
         const power = row.engineering_snapshot?.power || {};
@@ -751,10 +858,63 @@ function BoardOrdersView({ refreshToken }) {
           <td><small>{formatToman(row.pricing_snapshot?.unit?.sale_rial)}</small><small>{formatNumber(row.quantity, 0)} عدد</small></td>
           <td>{inputs.delivery === 'full_data' ? <span className="calc-status reserved">کامل دیتا</span> : <span className="calc-status calculated">ساخت</span>}</td>
           <td><span className={`calc-status ${row.status}`}>{STATUS_LABELS[row.status] || row.status}</span></td>
+          <td><div className="calc-row-actions">
+            <button type="button" disabled={detailBusy === row.id} onClick={() => openDetail(row)}><FileText/>جزئیات</button>
+            <button type="button" onClick={() => printRow(row)}><Printer/>PDF</button>
+          </div></td>
         </tr>;
-      })}{!visible.length && <tr><td colSpan="9" className="calc-empty">سفارش برد ثبت نشده است.</td></tr>}</tbody>
+      })}{!visible.length && <tr><td colSpan="10" className="calc-empty">سفارش برد ثبت نشده است.</td></tr>}</tbody>
     </table></div>
-  </section>;
+  </section>
+  {detail && <BoardQuoteDetailModal quote={detail} onPrint={() => printRow({ ...detail, input_snapshot: detail.input_snapshot || detail.inputs, public_code: detail.public_code })} onClose={() => setDetail(null)}/>}</>;
+}
+
+function BoardQuoteDetailModal({ quote, onPrint, onClose }) {
+  const inputs = quote.input_snapshot || {};
+  const engineering = quote.engineering_snapshot || {};
+  const pricing = quote.pricing_snapshot || {};
+  const publicResult = quote.public_result_snapshot || {};
+  const geometry = engineering.geometry || {};
+  const hours = engineering.hours || {};
+  const power = engineering.power || {};
+  const lines = engineering.lines || publicResult.lines || [];
+  const sale = pricing.sale || { total_sale_rial: publicResult.total_sale_rial, quantity: quote.quantity || inputs.quantity || 1 };
+  const design = pricing.design || { price_rial: publicResult.design_sale_rial };
+  const unit = pricing.unit || { sale_rial: publicResult.unit_sale_rial };
+  return <Modal title={`جزئیات سفارش برد — ${quote.public_code || quote.ams_code || ''}`} onClose={onClose} wide>
+    <div className="calc-saved-report">
+      <div className="calc-result-category summary">
+        <div className="calc-category-title"><span>۱</span><div><h3>خلاصهٔ سفارش</h3><small>{quote.project_title || '—'} · {quote.customer_name || '—'}</small></div></div>
+        <div className="calc-summary-grid">
+          <div><small>مساحت / ابعاد</small><b>{formatNumber(geometry.area_cm2, 1)} cm² — {formatNumber(geometry.width_mm, 0)}×{formatNumber(geometry.height_mm, 0)} mm{geometry.estimated ? ' (برآوردی)' : ''}</b></div>
+          <div><small>ساعت مهندسی</small><b>{formatNumber(hours.total, 1)} ساعت</b></div>
+          <div><small>قیمت طراحی</small><b>{formatToman(design.price_rial)}</b></div>
+          <div><small>قیمت هر عدد</small><b>{formatToman(unit.sale_rial)}</b></div>
+          <div><small>تعداد سفارش</small><b>{formatNumber(sale.quantity, 0)} عدد</b></div>
+          <div className="total"><small>جمع برآورد</small><strong>{formatToman(sale.total_sale_rial)}</strong></div>
+        </div>
+      </div>
+      <div className="calc-result-category technical">
+        <div className="calc-category-title"><span>۲</span><div><h3>ریز برآورد و مشخصات فنی</h3><small>مبنای محاسبه</small></div></div>
+        <div className="calc-form-grid">
+          <Field label="توان و ورودی"><b className="calc-readonly-value">{formatNumber(power.declared_power_w ?? inputs.power_w, 0)} وات · {(power.input_type || inputs.input_type || 'ac').toUpperCase()} {formatNumber(power.input_voltage_v ?? inputs.input_voltage_v, 0)}V</b></Field>
+          <Field label="خروجی‌ها"><b className="calc-readonly-value">{(power.outputs || inputs.outputs || []).map((o) => `${formatNumber(o.voltage_v, 1)}V/${formatNumber(o.current_a, 1)}A${o.isolated ? ' ایزول' : ''}`).join(' · ') || '—'}</b></Field>
+          <Field label="تعداد لایه"><b className="calc-readonly-value">{formatNumber(engineering.layers ?? inputs.layers, 0)} لایه</b></Field>
+          <Field label="نوع تحویل"><b className="calc-readonly-value">{inputs.delivery === 'full_data' ? 'تحویل کامل دیتا' : 'طراحی برای ساخت'}</b></Field>
+          <Field label="حداکثر ارتفاع قطعات"><b className="calc-readonly-value">{formatNumber(geometry.max_component_height_mm ?? inputs.max_component_height_mm, 0)} mm</b></Field>
+          <Field label="وضعیت"><b className="calc-readonly-value">{STATUS_LABELS[quote.status] || quote.status}</b></Field>
+        </div>
+        <div className="calc-table-scroll" style={{ marginTop: 12 }}>
+          <table className="calc-orders-table" style={{ minWidth: 0 }}>
+            <thead><tr><th>شرح</th><th>مبلغ برآورد</th></tr></thead>
+            <tbody>{lines.map((line) => <tr key={line.key}><td>{line.label}</td><td><b>{formatToman(line.amount_rial)}</b></td></tr>)}
+              <tr><td><b>جمع کل پروژه</b></td><td><b>{formatToman(sale.total_sale_rial)}</b></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+      <div className="calc-report-actions"><button type="button" onClick={onPrint}><Printer/>دریافت PDF برآورد</button></div>
+    </div>
+  </Modal>;
 }
 
 function ConsumableModal({ mode, onClose, onSaved }) {
@@ -1018,13 +1178,16 @@ function CatalogView({ catalog, reload, hasRole }) {
   const [modal, setModal] = useState(null);
   const [error, setError] = useState('');
   const [publicConfirm, setPublicConfirm] = useState(false);
+  const [boardConfirm, setBoardConfirm] = useState(false);
   const [flagBusy, setFlagBusy] = useState(false);
+  const [boardFlagBusy, setBoardFlagBusy] = useState(false);
   const canManage = hasRole(['admin', 'warehouse', 'production']);
   const canCreateWarehouse = hasRole(['admin', 'warehouse']);
   const isAdmin = hasRole('admin');
   const missingCores = catalog.cores.filter((core) => !(core.calculable) || !catalog.bobbins.some((bobbin) => bobbin.core_id === core.id && (bobbin.calculable)));
   async function saved() { setModal(null); await reload(); }
   async function updateFlag(enabled) { setFlagBusy(true); setError(''); try { await setCalculatorPublicFlag(enabled, enabled ? publicConfirm : false); await reload(); setPublicConfirm(false); } catch (requestError) { setError(requestError.message); } finally { setFlagBusy(false); } }
+  async function updateBoardFlag(enabled) { setBoardFlagBusy(true); setError(''); try { await setCalculatorPublicBoardFlag(enabled, enabled ? boardConfirm : false); await reload(); setBoardConfirm(false); } catch (requestError) { setError(requestError.message); } finally { setBoardFlagBusy(false); } }
   return <div className="calc-catalog-layout">
     <section className="calc-health-grid"><div><b>{formatNumber(catalog.cores.length)}</b><span>هسته ثبت‌شده</span></div><div><b>{formatNumber(catalog.bobbins.length)}</b><span>بوبین دقیق</span></div><div><b>{formatNumber(catalog.wires.length)}</b><span>قطر سیم</span></div><div className={missingCores.length ? 'warning' : 'ok'}><b>{formatNumber(missingCores.length)}</b><span>هسته نیازمند تکمیل/اتصال</span></div></section>
     <ErrorNotice message={error}/>
@@ -1048,7 +1211,22 @@ function CatalogView({ catalog, reload, hasRole }) {
       <div className="calc-wire-grid">{(catalog.tapes || []).map((tape) => { const ready = tape.calculable; const issue = !tape.mapped ? 'بدون اتصال انبار' : !tape.unit_valid ? 'واحد اتصال باید متر باشد' : !tape.priced ? 'قیمت متر انبار ثبت نشده است' : 'نیازمند تکمیل'; return <article key={tape.id} className={ready ? 'ready' : 'incomplete'}><b>مایلار {formatNumber(tape.width_mm)} mm</b><span className={`wire-state ${ready ? 'ok' : ''}`}>{ready ? 'آماده محاسبه' : 'غیرفعال تا تکمیل'}</span><small>{ready ? `${tape.warehouse_code} · ${formatNumber(tape.available_qty)} متر` : issue}{tape.bobbin_count ? ` · ${formatNumber(tape.bobbin_count)} بوبین` : ''}</small>{canManage && <button onClick={() => setModal({ kind: 'tape', existing: tape })}><Settings2/>ویرایش / اتصال</button>}</article>; })}{!(catalog.tapes || []).length && <div className="missing"><AlertTriangle/>کاتالوگ عرضها لود نشده — Migration 149 اجرا نشده یا صفحه قدیمی است (Ctrl+F5).</div>}</div>
       {canManage && <footer className="calc-card-actions"><button className="calc-secondary" onClick={() => setModal({ kind: 'tape' })}><PackagePlus/>عرض جدید مایلار</button></footer>}
     </section>
-    {isAdmin && <section className="calc-card calc-public-flag"><div><ShieldCheck/><span><b>فرمول محرمانه و API عمومی</b><small>{catalog.public_quote_enabled ? 'قیمت عمومی فعال است' : 'قیمت عمومی تا تأیید کالیبراسیون خاموش است'}</small></span></div><div className="calc-admin-actions"><button className="formula" onClick={() => setModal({ kind: 'formula' })}><Settings2/>نسخه فرمول و هزینه‌ها</button>{catalog.public_quote_enabled ? <button disabled={flagBusy} onClick={() => updateFlag(false)}>خاموش‌کردن انتشار</button> : <div className="calc-flag-action"><label><input type="checkbox" checked={publicConfirm} onChange={(event) => setPublicConfirm(event.target.checked)}/>کالیبراسیون نهایی را تأیید می‌کنم</label><button disabled={!publicConfirm || flagBusy} onClick={() => updateFlag(true)}>فعال‌سازی عمومی</button></div>}</div></section>}
+    {isAdmin && <section className="calc-card calc-public-flag calc-public-flag--split"><div className="calc-public-flag-head"><ShieldCheck/><span><b>فرمول محرمانه و نمایش در سایت</b><small>هر محاسبه‌گر کلید مستقل دارد؛ خاموش‌کردن یکی روی دیگری اثر ندارد.</small></span><button className="formula" onClick={() => setModal({ kind: 'formula' })}><Settings2/>نسخه فرمول و هزینه‌ها</button></div>
+      <div className="calc-visibility-rows">
+        <div className={`calc-visibility-row ${catalog.public_transformer_visible ? 'on' : 'off'}`}>
+          <span className="calc-visibility-name"><Layers3/><b>محاسبه‌گر ترانس‌فرمر</b><small>{catalog.public_transformer_visible ? 'در سایت نمایش داده می‌شود' : (catalog.public_quote_enabled && !catalog.public_quote_calibrated ? 'روشن است ولی تأیید کالیبراسیون ندارد — سایت ۵۰۳ می‌گیرد' : 'در سایت نمایش داده نمی‌شود')}</small></span>
+          {catalog.public_transformer_visible
+            ? <button disabled={flagBusy} onClick={() => updateFlag(false)}>خاموش‌کردن نمایش در سایت</button>
+            : <div className="calc-flag-action"><label><input type="checkbox" checked={publicConfirm} onChange={(event) => setPublicConfirm(event.target.checked)}/>کالیبراسیون نهایی را تأیید می‌کنم</label><button disabled={!publicConfirm || flagBusy} onClick={() => updateFlag(true)}>نمایش در سایت</button></div>}
+        </div>
+        <div className={`calc-visibility-row ${catalog.public_board_visible ? 'on' : 'off'}`}>
+          <span className="calc-visibility-name"><CircuitBoard/><b>محاسبه‌گر برد</b><small>{catalog.public_board_visible ? 'در سایت نمایش داده می‌شود' : (catalog.public_board_enabled && !catalog.public_board_calibrated ? 'روشن است ولی تأیید کالیبراسیون ندارد — سایت ۵۰۳ می‌گیرد' : 'در سایت نمایش داده نمی‌شود')}</small></span>
+          {catalog.public_board_visible
+            ? <button disabled={boardFlagBusy} onClick={() => updateBoardFlag(false)}>خاموش‌کردن نمایش در سایت</button>
+            : <div className="calc-flag-action"><label><input type="checkbox" checked={boardConfirm} onChange={(event) => setBoardConfirm(event.target.checked)}/>کالیبراسیون نهایی برد را تأیید می‌کنم</label><button disabled={!boardConfirm || boardFlagBusy} onClick={() => updateBoardFlag(true)}>نمایش در سایت</button></div>}
+        </div>
+      </div>
+    </section>}
     {modal?.kind === 'formula' && <FormulaModal catalog={catalog} onClose={() => setModal(null)} onSaved={saved}/>}
     {modal && modal.kind !== 'formula' && <ComponentModal key={`${modal.kind}-${modal.existing?.id || modal.prefill?.core_id || 'new'}`} kind={modal.kind} existing={modal.existing || null} prefill={modal.prefill || null} catalog={catalog} canCreateWarehouse={canCreateWarehouse} onClose={() => setModal(null)} onSaved={saved}/>} 
   </div>;

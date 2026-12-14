@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Aryaman Calculator Connector
  * Description: اتصال امن مرکز محاسبه آریامن به WordPress/WooCommerce؛ قیمت‌گذاری فقط از Supabase Edge Function و با امضای HMAC انجام می‌شود.
- * Version: 1.9.9
+ * Version: 1.9.13
  * Author: Aryaman
  * Requires at least: 5.8
  * Requires PHP: 7.4
@@ -12,7 +12,7 @@
 defined('ABSPATH') || exit;
 
 final class Aryaman_Calculator_Connector {
-    const VERSION = '1.9.9';
+    const VERSION = '1.9.13';
     const OPTION = 'aryaman_calculator_connector';
     const REST_NS = 'aryaman-calculator/v1';
     const QUOTE_META = '_aryaman_quote_id';
@@ -29,6 +29,10 @@ final class Aryaman_Calculator_Connector {
         // کوکی واقعی مشتری ساخته شود و ردیف جدید در سبد باقی بماند.
         add_action('wp', [$self, 'handle_standard_add_to_cart'], 1);
         add_action('wp_head', [$self, 'print_stock_icon_css'], 99);
+        // 1.9.11: اجبار IPv4 برای درخواست‌های خروجی به Supabase — روی هاست‌های ایرانی
+        // مسیر IPv6 به supabase.co بسته است و cURL با «Connection timed out» ۳۰ ثانیه
+        // منتظر می‌ماند. با IPRESOLVE_V4 اتصال از IPv4 برقرار می‌شود.
+        add_action('http_api_curl', [$self, 'force_ipv4_for_supabase'], 10, 3);
         add_filter('woocommerce_add_to_cart_validation', [$self, 'guard_direct_add_to_cart'], 10, 2);
         add_action('woocommerce_before_calculate_totals', [$self, 'apply_cart_prices'], 20);
         add_filter('woocommerce_update_cart_validation', [$self, 'lock_quote_quantity'], 10, 4);
@@ -165,6 +169,27 @@ final class Aryaman_Calculator_Connector {
                 </table>
                 <?php submit_button('ذخیره اتصال'); ?>
             </form>
+<?php
+            /* ---- 1.9.11: تست شبکهٔ خروجی هاست به Supabase (فقط مدیر) ---- */
+            $ary_last_error = get_transient('aryaman_last_network_error');
+            if (is_array($ary_last_error) && !empty($ary_last_error['message'])) {
+                echo '<div class="notice notice-error inline" style="margin:12px 0"><p><strong>آخرین خطای شبکه در تماس با سرویس محاسبه:</strong><br><code>' . esc_html((string) $ary_last_error['message']) . '</code><br><small>زمان: ' . esc_html(wp_date('Y-m-d H:i:s', (int) ($ary_last_error['at'] ?? time()))) . '</small></p></div>';
+            }
+            if (!empty($_GET['aryaman_net_test'])) {
+                $endpoint_test = untrailingslashit((string) $options['endpoint_url']);
+                $probe = wp_remote_get($endpoint_test, ['timeout' => 15, 'redirection' => 0]);
+                if (is_wp_error($probe)) {
+                    echo '<div class="notice notice-error inline" style="margin:12px 0"><p><strong>نتیجهٔ تست شبکه:</strong> ناموفق — <code>' . esc_html($probe->get_error_message()) . '</code></p>'
+                       . '<p>یعنی سرور همین سایت نمی‌تواند به سرویس محاسبه وصل شود. این مشکل از کد نیست؛ با پشتیبانی هاست تماس بگیرید و بگویید دامنهٔ <code>*.supabase.co</code> (پورت ۴۴۳) برای سرور سایت مسدود است.</p></div>';
+                } else {
+                    $probe_code = (int) wp_remote_retrieve_response_code($probe);
+                    echo '<div class="notice notice-success inline" style="margin:12px 0"><p><strong>نتیجهٔ تست شبکه:</strong> موفق ✓ — کد پاسخ HTTP: <code>' . esc_html((string) $probe_code) . '</code> (کد ۴۰۵ طبیعی است: این آدرس فقط POST می‌پذیرد)</p></div>';
+                }
+            }
+            $net_test_url = add_query_arg(['aryaman_net_test' => '1'], admin_url('options-general.php?page=aryaman-calculator'));
+            ?>
+            <p><a class="button button-secondary" href="<?php echo esc_url($net_test_url); ?>">تست اتصال سرور سایت به سرویس محاسبه</a>
+            <span class="description" style="margin-inline-start:8px">اگر این تست ناموفق باشد، هیچ محاسبه‌ای در سایت کار نمی‌کند و مشکل از شبکهٔ هاست است.</span></p>
             <hr><p><strong>وضعیت انتشار:</strong> حتی پس از تنظیم افزونه، API عمومی در نسخهٔ ۱۳۱ به‌صورت پیش‌فرض خاموش است و فقط مدیر اتوماسیون پس از تأیید کالیبراسیون می‌تواند آن را فعال کند.</p>
             <p><strong>Shortcode:</strong> <code>[aryaman_calculator]</code></p>
         </div>
@@ -394,7 +419,14 @@ final class Aryaman_Calculator_Connector {
     public function board_confirm_route(WP_REST_Request $request) {
         $payload = $this->sanitize_board_payload((array) $request->get_param('payload'));
         $response = $this->proxy(['action' => 'public_board_confirm', 'payload' => $payload], 'board-confirm-' . wp_generate_uuid4());
-        if (is_wp_error($response)) return $response;
+        if (is_wp_error($response)) {
+            /* خطای شبکه را به پیام قابل‌فهم برای کاربر تبدیل می‌کنیم؛ متن خام cURL
+               فقط برای مدیر در انتهای پیام می‌ماند. */
+            $raw_message = $response->get_error_message();
+            $friendly = $this->friendly_network_message($raw_message);
+            $this->remember_network_error($raw_message, 'public_board_confirm');
+            return new WP_Error('calculator_api_network', $friendly, ['status' => 504, 'raw' => $raw_message]);
+        }
         $data = $response->get_data();
         if (!empty($data['valid']) && !empty($data['quote_id']) && !empty($data['result']['sale']['total_sale_rial'])) {
             set_transient('aryaman_quote_' . sanitize_key($data['quote_id']), [
@@ -411,7 +443,7 @@ final class Aryaman_Calculator_Connector {
 
     /* Board payload whitelist — keep in sync with the plugin JS fields (v2 model). */
     private function sanitize_board_payload(array $payload): array {
-        $allowed = ['pfc', 'sync', 'digital', 'comm', 'protect', 'input_ovp', 'emi', 'thermal', 'cc_ctrl', 'lownoise', 'adj_vout', 'battery', 'display'];
+        $allowed = ['pfc', 'sync', 'digital', 'comm', 'protect', 'input_ovp', 'emi', 'thermal', 'cc_ctrl', 'lownoise', 'adj_vout', 'multi_out', 'battery', 'display'];
         $features = [];
         foreach ((array) ($payload['features'] ?? []) as $feature) {
             $feature = sanitize_key((string) $feature);
@@ -895,12 +927,71 @@ final class Aryaman_Calculator_Connector {
             $response = rest_ensure_response($cached);
         } else {
             $response = $this->proxy(['action' => 'public_catalog'], 'catalog');
-            if (is_wp_error($response)) return $response;
+            if (is_wp_error($response)) {
+                /* 1.9.13: اگر شبکهٔ هاست لنگ بزند، فرم ترانس نباید خالی بماند.
+                   آخرین کاتالوگ موفق (تا ۷ روز) نگه داشته می‌شود و در قطعی
+                   شبکه به‌جای کارت خطا همان فرم با داده‌های قبلی ساخته می‌شود. */
+                $stale = get_transient('aryaman_catalog_stale_v' . self::VERSION);
+                if (is_array($stale) && !empty($stale['catalog'])) {
+                    $data = (array) $stale['data'];
+                    $data['catalog_stale'] = true;
+                    $data['catalog_stale_at'] = (int) ($stale['at'] ?? 0);
+                    $fallback = rest_ensure_response($data);
+                    $fallback->header('X-Aryaman-Catalog-Stale', '1');
+                    $fallback->header('Cache-Control', 'no-store');
+                    return $fallback;
+                }
+                return $response;
+            }
             if ($ttl > 0) set_transient($cache_key, $response->get_data(), $ttl);
+            /* 1.9.13: نسخهٔ کهنه (۷ روز) برای روز مبادا — اگر شبکه لنگ زد، فرم ترانس
+               با همین داده ساخته می‌شود تا کاربر صفحهٔ خالی نبیند. */
+            $fresh = $response->get_data();
+            if (is_array($fresh) && !empty($fresh['catalog']) && is_array($fresh['catalog'])) {
+                set_transient('aryaman_catalog_stale_v' . self::VERSION, [
+                    'data' => $fresh,
+                    'at' => time(),
+                ], 7 * DAY_IN_SECONDS);
+            }
         }
         $browser = min(300, max(0, $ttl));
         if ($browser > 0) $response->header('Cache-Control', 'public, max-age=' . $browser . ', stale-while-revalidate=600');
         return $response;
+    }
+
+    /** اجبار IPv4 فقط برای دامنه‌های supabase.co (بی‌اثر روی بقیهٔ سایت). */
+    public function force_ipv4_for_supabase($handle, $parsed_args = [], $url = ''): void {
+        if (!function_exists('curl_setopt')) return;
+        if (stripos((string) $url, 'supabase.co') === false) return;
+        if (defined('CURLOPT_IPRESOLVE') && defined('CURL_IPRESOLVE_V4')) {
+            curl_setopt($handle, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
+        }
+    }
+
+    /** 1.9.13: متن قابل‌فهم برای خطای شبکه؛ متن خام فقط در «جزئیات فنی» می‌ماند. */
+    private function friendly_network_message(string $raw): string {
+        if (stripos($raw, 'cURL error 28') !== false || stripos($raw, 'timed out') !== false) {
+            return 'سرور سایت به سرویس محاسبه دسترسی ندارد (اتصال برقرار نشد). این مشکل از فرم یا تنظیمات محاسبه نیست؛ باید پشتیبانی هاست خروجی پورت ۴۴۳ به سرویس محاسبه را مجاز کند.';
+        }
+        if (stripos($raw, 'cURL error 6') !== false || stripos($raw, 'Could not resolve host') !== false) {
+            return 'نشانی سرویس محاسبه در تنظیمات افزونه اشتباه است یا IP آن پیدا نمی‌شود.';
+        }
+        if (stripos($raw, 'cURL error 7') !== false || stripos($raw, 'Connection refused') !== false) {
+            return 'سرویس محاسبه به درخواست پاسخ نداد (اتصال رد شد). چند لحظه بعد دوباره تلاش کنید.';
+        }
+        if (stripos($raw, 'cURL error 35') !== false || stripos($raw, 'SSL') !== false) {
+            return 'اتصال امن (SSL) با سرویس محاسبه برقرار نشد.';
+        }
+        return 'ارتباط با سرویس محاسبه برقرار نشد. لطفاً چند لحظه بعد دوباره تلاش کنید.';
+    }
+
+    /** آخرین خطای شبکه برای نمایش در صفحهٔ تنظیمات (فقط مدیر می‌بیند). */
+    private function remember_network_error(string $message, string $action = ''): void {
+        set_transient('aryaman_last_network_error', [
+            'message' => $message,
+            'at' => time(),
+            'action' => $action,
+        ], 15 * MINUTE_IN_SECONDS);
     }
 
     private function proxy(array $payload, string $event_id) {
@@ -925,7 +1016,7 @@ final class Aryaman_Calculator_Connector {
             'aryaman_event' => $event_id,
             'aryaman_sig' => 'v1=' . $signature,
         ], $endpoint);
-        $response = wp_remote_post($request_url, [
+        $args = [
             'timeout' => 20,
             'redirection' => 0,
             'headers' => [
@@ -936,8 +1027,24 @@ final class Aryaman_Calculator_Connector {
             ],
             'body' => $json,
             'data_format' => 'body',
-        ]);
-        if (is_wp_error($response)) return $response;
+        ];
+        $response = wp_remote_post($request_url, $args);
+        /* 1.9.11: اگر تلاش اول با timeout شبکه‌ای شکست خورد، یک بار دیگر امتحان کن
+           (بار دوم با IPv4 اجباری). این کار روی هاست‌هایی که DNS ناپایدار دارند
+           بیشتر مواقع جواب می‌دهد و کاربر لازم نیست دکمه را دوباره بزند. */
+        if (is_wp_error($response) && stripos($response->get_error_message(), 'timed out') !== false) {
+            $response = wp_remote_post($request_url, $args);
+        }
+        if (is_wp_error($response)) {
+            /* 1.9.13: هر مسیری (کاتالوگ، ترانس، برد) خطای شبکه را با متن قابل‌فهم
+               برمی‌گرداند؛ متن خام cURL در data['raw'] برای مدیر می‌ماند. */
+            $raw_message = $response->get_error_message();
+            $this->remember_network_error($raw_message, (string) ($payload['action'] ?? ''));
+            return new WP_Error('calculator_api_network', $this->friendly_network_message($raw_message), [
+                'status' => 504,
+                'raw' => $raw_message,
+            ]);
+        }
         $status = wp_remote_retrieve_response_code($response);
         $body = json_decode(wp_remote_retrieve_body($response), true);
         if ($status < 200 || $status >= 300) {

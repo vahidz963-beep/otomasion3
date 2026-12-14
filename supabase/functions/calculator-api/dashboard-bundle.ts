@@ -6,6 +6,32 @@
 // calculator-api → کل کد index.ts را با همین فایل جایگزین و Deploy کنید.
 // برای CLI از فایل‌های اصلی supabase/functions استفاده شود.
 // ============================================================
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
+
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || '';
+const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') || '';
+const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+const WORDPRESS_SHARED_SECRET = (Deno.env.get('WORDPRESS_SHARED_SECRET') || '').trim();
+
+// --- inline of supabase/functions/_shared/calculator-policy.js ---
+const ACTION_POLICY = Object.freeze({
+  preview_transformer_fill: Object.freeze({ scope: 'internal', persist: false, response: 'fill' }),
+  preview_transformer: Object.freeze({ scope: 'internal', persist: false, response: 'full' }),
+  confirm_transformer: Object.freeze({ scope: 'internal', persist: true, response: 'full' }),
+  calculate_transformer: Object.freeze({ scope: 'internal', persist: true, response: 'full', legacy: true }),
+  public_quote_preview: Object.freeze({ scope: 'public', persist: false, response: 'full' }),
+  public_quote_confirm: Object.freeze({ scope: 'public', persist: true, response: 'full' }),
+  public_quote: Object.freeze({ scope: 'public', persist: true, response: 'full', legacy: true }),
+});
+
+function transformerActionPolicy(action) {
+  return ACTION_POLICY[action] || null;
+}
+
+function shouldPersistTransformerAction(action) {
+  return transformerActionPolicy(action)?.persist === true;
+}
+
 export const CALCULATOR_ENGINE_VERSION = 'calculator-engine-1.4.1';
 
 const COLORS = ['#3976e8', '#0b9c91', '#9c5bd6', '#ef8b3c', '#d84e68', '#4c9e52', '#4c7c9e', '#a66b32', '#a44a9b', '#227da3', '#7d6d39', '#b24343'];
@@ -784,7 +810,7 @@ export function calculateBoardEstimate(model = {}, settings = {}, extra = {}) {
   };
 }
 
-const BUILD_TAG = 'calc-api-141C';
+const BUILD_TAG = 'calc-api-141E-publicsplit';
 const MAX_BODY_BYTES = 64 * 1024;
 const INTERNAL_ROLES = new Set(['admin', 'sales', 'sales_manager', 'production', 'warehouse']);
 const CORS = {
@@ -992,10 +1018,23 @@ async function verifyWordPress(req: Request, rawBody: string) {
   return { eventId };
 }
 
-async function publicEnabled() {
+/*
+ * وضعیت «نمایش در سایت» برای هر نوع محاسبه مستقل است (Migration 168):
+ *   ترانس‌فرمر: public_quote_enabled + public_quote_calibrated
+ *   برد:        public_board_enabled + public_board_calibrated
+ */
+async function publicStatus() {
   const { data, error } = await service.rpc('fn_calculator_public_status');
   if (error) throw dbError('public_status', error);
-  return Boolean(data?.enabled && data?.calibrated);
+  return {
+    transformer_visible: Boolean(data?.enabled) && Boolean(data?.calibrated),
+    board_visible: Boolean(data?.board_enabled) && Boolean(data?.board_calibrated),
+  };
+}
+
+async function publicEnabled(kind: 'transformer' | 'board' = 'transformer') {
+  const status = await publicStatus();
+  return kind === 'board' ? status.board_visible : status.transformer_visible;
 }
 
 async function getContext(payload: ReturnType<typeof sanitizePayload>) {
@@ -1099,31 +1138,45 @@ async function calculateAndMaybeSave(raw: Record<string, unknown>, actorId: stri
 }
 
 async function calculateAndSaveBoard(raw: Record<string, unknown>, actorId: string) {
-  const model = {
-    project_title: cleanText(raw.project_title, 200),
-    width_mm: Math.max(1, number(raw.width_mm, 100)),
-    height_mm: Math.max(1, number(raw.height_mm, 80)),
-    power_w: Math.max(1, number(raw.power_w, 100)),
-    complexity: ['basic', 'medium', 'advanced'].includes(String(raw.complexity)) ? String(raw.complexity) : 'medium',
-    layers: [2, 4, 6, 8].includes(Number(raw.layers)) ? Number(raw.layers) : 2,
-    features: Array.isArray(raw.features) ? raw.features.map((item) => cleanText(item, 40)).slice(0, 12) : [],
-  };
+  /* 168: داشبورد دیگر مدل قدیمی v141 را حساب نمی‌کند — دقیقاً همان مدل v2 سایت
+     (ساعت مهندسی + NRE + ضریب ارزش + پلهٔ تعداد) با همان sanitizeBoardModel اجرا
+     می‌شود تا «همان ورودی، همان خروجی» در دو محیط تضمین شود. */
+  const model = sanitizeBoardModel(raw);
+  if (!model.outputs.length && model.power_w <= 0) throw new Error('حداقل یک خروجی (ولتاژ و جریان) یا توان مبدل لازم است');
+  if (model.input_voltage_v <= 0) throw new Error('ولتاژ ورودی الزامی است');
+  const quantity = Math.max(1, Math.min(9999, Math.trunc(boardNumber(raw.quantity, 1))));
   const { data: formula, error: formulaError } = await service.rpc('fn_calculator_get_board_context');
   if (formulaError) throw dbError('board_context', formulaError);
-  if (formula.engine_version !== CALCULATOR_ENGINE_VERSION) throw new Error('نسخه موتور و فرمول هم‌خوان نیست؛ استقرار را کامل کنید');
-  const result = calculateBoardEstimate(model, formula.config);
+  /* اگر نسخهٔ فعال فرمول برد منتشر نشده باشد، پیام سرگردان «null» به کاربر نشان
+     ندهیم؛ صریح بگوییم چه کاری لازم است. */
+  if (!formula || !formula.config) {
+    throw new Error('نسخهٔ فرمول برد هنوز منتشر نشده است؛ در اتوماسیون → مرکز محاسبه → نسخه فرمول و هزینه‌ها → تب «فرمول طراحی برد» → «انتشار نسخه فرمول برد»');
+  }
+  const result = calculateBoardEstimate(model, formula.config, { quantity });
   const { data: saved, error } = await service.rpc('fn_calculator_save_quote', { p_payload: {
     actor_id: actorId,
     calculator_type: 'board',
     source: 'internal',
     order_type: null,
-    quantity: 1,
+    quantity,
+    customer_name: cleanText(raw.customer_name, 160) || null,
+    customer_phone: cleanText(raw.customer_phone, 40) || null,
+    customer_email: cleanText(raw.customer_email, 200) || null,
     project_title: model.project_title,
+    site_order_id: null,
     formula_version_id: formula.id,
-    input_snapshot: model,
-    engineering_snapshot: { area_cm2: result.geometry.area_cm2, geometry: result.geometry, hours: result.hours, power: result.power, features: result.features, lines: result.lines },
+    input_snapshot: { ...model, quantity },
+    engineering_snapshot: {
+      area_cm2: result.geometry.area_cm2,
+      geometry: result.geometry,
+      hours: result.hours,
+      power: result.power,
+      features: result.features,
+      layers: model.layers,
+      lines: result.lines,
+    },
     pricing_snapshot: { currency: 'IRR', total_rial: result.total_rial, sale: result.sale, design: result.design, unit: result.unit },
-    public_result_snapshot: { currency: 'IRR', total_sale_rial: result.sale.total_sale_rial, design_sale_rial: result.design.price_rial, unit_sale_rial: result.sale.unit_sale_rial, geometry: result.geometry, status: 'estimate' },
+    public_result_snapshot: { currency: 'IRR', status: 'estimate', quantity, unit_sale_rial: result.sale.unit_sale_rial, total_sale_rial: result.sale.total_sale_rial, design_sale_rial: result.design.price_rial, lines: result.lines, geometry: result.geometry },
     inventory_snapshot: [],
     windings: [],
     requirements: [],
@@ -1349,7 +1402,19 @@ Deno.serve(async (req: Request) => {
     if (['public_catalog', 'public_quote', 'public_quote_preview', 'public_quote_confirm', 'public_board_preview', 'public_board_confirm', 'site_event'].includes(action)) {
       publicRequest = true;
       const { eventId } = await verifyWordPress(req, rawBody);
-      if (action !== 'site_event' && !(await publicEnabled())) return response({ error: 'محاسبه و قیمت عمومی تا پایان کالیبراسیون غیرفعال است', code: 'PUBLIC_QUOTE_DISABLED' }, 503);
+      const isBoardAction = action === 'public_board_preview' || action === 'public_board_confirm';
+      const isTransformerAction = action === 'public_quote' || action === 'public_quote_preview' || action === 'public_quote_confirm';
+      if (isBoardAction || isTransformerAction) {
+        const allowed = await publicEnabled(isBoardAction ? 'board' : 'transformer');
+        if (!allowed) {
+          return response({
+            error: isBoardAction
+              ? 'محاسبه برد در سایت موقتاً غیرفعال است'
+              : 'محاسبه و قیمت عمومی تا پایان کالیبراسیون غیرفعال است',
+            code: isBoardAction ? 'PUBLIC_BOARD_DISABLED' : 'PUBLIC_QUOTE_DISABLED',
+          }, 503);
+        }
+      }
       if (action === 'public_catalog') {
         const { data, error } = await service.rpc('fn_calculator_get_catalog');
         if (error) throw dbError('catalog', error);

@@ -3,7 +3,7 @@
  * Plugin Name: Aryaman Warehouse Bridge
  * Plugin URI:  https://aryaman-co.ir
  * Description: پل همگام‌سازی انبار اتوماسیون آریامن (Supabase) با ووکامرس — رزرو پس از پرداخت، کسر پس از پایان تولید، آزادسازی پس از لغو، همگام‌سازی موجودی دوطرفه با صف تلاش مجدد، HMAC و لاگ کامل.
- * Version: 1.2.0
+ * Version: 1.2.1
  * Author: Aryaman Automation
  * Text Domain: aryaman-warehouse-bridge
  * Requires PHP: 7.4
@@ -14,7 +14,7 @@ if (!defined('ABSPATH')) exit;
 
 final class AryamanWarehouseBridge {
 
-    const VERSION      = '1.0.1';
+    const VERSION      = '1.2.1';
     const OPTION_KEY   = 'aryaman_bridge_settings';
     const SECRET_KEY   = 'aryaman_bridge_secret';
     const REST_NS      = 'aryaman-bridge/v1';
@@ -43,6 +43,8 @@ final class AryamanWarehouseBridge {
         add_action(self::CRON_HOOK, [$this, 'process_queue']);
         add_action(self::SYNC_CRON, [$this, 'run_auto_sync']);
 
+        // 1.2.1: اجبار IPv4 برای تماس‌های خروجی به Supabase (مسیر IPv6 روی هاست‌های ایرانی بسته است)
+        add_action('http_api_curl', [$this, 'force_ipv4_for_supabase'], 10, 3);
         add_action('admin_menu', [$this, 'admin_menu']);
         add_action('admin_init', [$this, 'admin_init']);
         add_action('admin_enqueue_scripts', [$this, 'admin_assets']);
@@ -638,6 +640,15 @@ final class AryamanWarehouseBridge {
         } else {
             update_post_meta($postId, '_aryaman_item_codes', $codes);
             update_post_meta($postId, '_aryaman_item_code', $codes[0]); // سازگاری نسخه‌های قبل و ستون فهرست
+        }
+    }
+
+    /** اجبار IPv4 فقط برای دامنه‌های supabase.co (بی‌اثر روی بقیهٔ سایت). */
+    public function force_ipv4_for_supabase($handle, $parsed_args = [], $url = ''): void {
+        if (!function_exists('curl_setopt')) return;
+        if (stripos((string) $url, 'supabase.co') === false) return;
+        if (defined('CURLOPT_IPRESOLVE') && defined('CURL_IPRESOLVE_V4')) {
+            curl_setopt($handle, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
         }
     }
 

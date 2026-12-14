@@ -109,3 +109,9 @@ export async function listBoardQuotes(limit = 200) {
 export async function setCalculatorPublicFlag(enabled, calibrated) {
   return rpc('fn_calculator_set_public_flag', { p_enabled: enabled, p_calibrated: calibrated }, 'تغییر وضعیت انتشار ناموفق بود');
 }
+
+/* نمایش برد در سایت کلید مستقل دارد (Migration 168) تا خاموش/روشن‌کردن ترانس
+   روی محاسبه‌گر برد اثر نگذارد. */
+export async function setCalculatorPublicBoardFlag(enabled, calibrated) {
+  return rpc('fn_calculator_set_public_board_flag', { p_enabled: enabled, p_calibrated: calibrated }, 'تغییر وضعیت نمایش برد در سایت ناموفق بود');
+}

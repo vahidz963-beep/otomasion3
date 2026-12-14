@@ -854,6 +854,7 @@ table{border-collapse:collapse}
       ['شناسه سند', escA(data.code || '—')],
       ['عنوان پروژه', escA(data.projectTitle || '—')],
       ['مشتری', escA(data.customerName || '—')],
+      ['شماره تماس', escA(data.customerPhone || '—')],
       ['تاریخ', escA(new Intl.DateTimeFormat('fa-IR').format(createdAt))],
       ['تعداد سفارش', `${faNum(sale.quantity, 0)} عدد`],
       ['توان مبدل', `${faNum(power.declared_power_w, 0)} وات`],

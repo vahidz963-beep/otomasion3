@@ -231,3 +231,29 @@
 .ary-board-svg{display:block;max-width:420px;width:100%;margin:10px auto;background:#fff;border:1px solid #e3e9f1;border-radius:12px;padding:8px}
 .ary-board-warn{background:#fff8e1;border-right:4px solid #F2B705;border-radius:8px;padding:8px 12px;font-size:12.5px;color:#7a5f00;margin:6px 0}
 @media(max-width:680px){.ary-board-out{grid-template-columns:24px 1fr 1fr;row-gap:6px}.ary-board-out-remove{grid-column:3;justify-self:end}}
+
+/* بخش‌بندی برد هم‌شکل بخش سیم‌پیچی ترانس (نسخه ۱.۹.۱۰) */
+.ary-board-section .ary-legend{margin-bottom:12px}
+.ary-board-section .ary-legend h3{font-size:15.5px;color:#122a44;font-weight:900;margin:0;border:0;padding:0}
+.ary-board-section .ary-legend small{display:block;margin-top:2px;color:#5d6d7c;font-size:11px;font-weight:700}
+.ary-board-section > .ary-legend i{min-width:30px;height:30px;font-size:14px}
+
+/* دکمهٔ PDF پیش‌نمایش برآورد برد + شبکهٔ خلاصهٔ ۶ کارتی (نسخه ۱.۹.۱۱) */
+.ary-board-actions{display:flex;justify-content:flex-end;gap:8px;margin:10px 0 4px}
+.ary-board-actions .ary-pdf{padding:9px 16px}
+.aryaman-board .ary-summary-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:700px){.aryaman-board .ary-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ary-board-actions{flex-direction:column}.ary-board-actions .ary-pdf{width:100%}}
+
+/* 1.9.13: کارت خطای بارگذاری کاتالوگ + دکمهٔ تلاش دوباره + اعلان دادهٔ کهنه */
+.ary-load-error{display:grid;gap:9px;padding:18px 20px;direction:rtl}
+.ary-load-error b{color:#8a3a33;font-size:15px}
+.ary-load-error span{color:#3c4d5e;font-size:13px;line-height:1.9}
+.ary-load-error .ary-load-hint{color:#6b7b8a;font-size:12px}
+.ary-load-error .ary-retry{justify-self:start;border:1.5px solid #16304d;border-radius:10px;background:#16304d;color:#fff;padding:10px 20px;font:900 13px inherit;cursor:pointer}
+.ary-load-error .ary-retry:hover{background:#1e4768}
+.ary-load-error .ary-tech{margin-top:4px;font-size:12px;color:#6b7b8a}
+.ary-load-error .ary-tech summary{cursor:pointer;font-weight:800}
+.ary-load-error .ary-tech code{display:block;margin-top:6px;padding:8px 10px;background:#f4f7f9;border:1px solid #e2e8ec;border-radius:8px;font-size:11px;color:#41535f;word-break:break-word;direction:ltr;text-align:left}
+.ary-stale-notice{display:grid;gap:4px;margin:0 0 12px;padding:11px 14px;border:1px solid #ecd9a0;border-radius:11px;background:#fff8e7;direction:rtl}
+.ary-stale-notice b{color:#8a6a12;font-size:13px}
+.ary-stale-notice span{color:#6b5a2a;font-size:12px;line-height:1.85}

@@ -1,6 +1,6 @@
 {
   "name": "otomasion2",
-  "version": "167",
+  "version": "168",
   "private": true,
   "type": "module",
   "scripts": {
@@ -18,14 +18,15 @@
     "test:backup": "node tests/backup-center.test.mjs",
     "test:server-syntax": "node --check netlify/backupService.js && node --check netlify/functions/system-backups.js && node --check netlify/functions/scheduled-backup-cleanup.js",
     "test:professional-operations": "node tests/professional-operations.integration.test.mjs",
-    "check": "npm run test:calculator && npm run test:diagram-parity && npm run test:inventory-valuation && npm run test:shipments && npm run test:jalali-input && npm run test:ui-workflows && npm run test:finance-print && npm run test:currency-output && npm run test:cashflow-edit && npm run test:backup && npm run test:server-syntax && npm run test:professional-operations && npm run test:tiers && npm run test:php-cart && npm run test:datasheet-placement && npm run test:php-datasheet && npm run test:php-multi && npm run test:calc-diag && npm run build",
+    "check": "npm run test:calculator && npm run test:diagram-parity && npm run test:inventory-valuation && npm run test:shipments && npm run test:jalali-input && npm run test:ui-workflows && npm run test:finance-print && npm run test:currency-output && npm run test:cashflow-edit && npm run test:backup && npm run test:server-syntax && npm run test:professional-operations && npm run test:tiers && npm run test:php-cart && npm run test:datasheet-placement && npm run test:php-datasheet && npm run test:php-multi && npm run test:calc-diag && npm run test:board-report && npm run build",
     "test:diagram-parity": "node tests/diagram-engine-parity.test.mjs",
     "test:tiers": "node tests/tiered-pricing-contract.test.mjs",
     "test:calc-diag": "node tests/calculator-api-diag.test.mjs",
     "test:php-cart": "php tests/connector-cart-php-smoke.php",
     "test:php-multi": "php tests/connector-multi-quote-php-smoke.php",
     "test:php-datasheet": "php tests/datasheet-php-smoke.php",
-    "test:datasheet-placement": "node tests/datasheet-placement.test.mjs"
+    "test:datasheet-placement": "node tests/datasheet-placement.test.mjs",
+    "test:board-report": "node tests/board-report-smoke.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",

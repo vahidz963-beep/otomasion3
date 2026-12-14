@@ -10,7 +10,9 @@ for (const [name, s] of [['index.ts', index], ['dashboard-bundle.ts', bundle]]) 
   must((s.match(/throw dbError\(/g) || []).length === 10, `${name}: 10 scoped dbError sites`);
   must(!/if \((?:error|formulaError)\) throw (?:error|formulaError);/.test(s), `${name}: no bare rethrow left`);
   must(s.includes('const message = rawErrorMessage(error);'), `${name}: catch uses rawErrorMessage`);
-  must(s.includes("BUILD_TAG = 'calc-api-141C'"), `${name}: build tag 141C`);
+  must(s.includes("BUILD_TAG = 'calc-api-141E-publicsplit'"), `${name}: build tag 141E (کلید مستقل نمایش برد)`);
+  must(s.includes('async function publicStatus'), `${name}: publicStatus helper (168)`);
+  must(s.includes("PUBLIC_BOARD_DISABLED"), `${name}: board-specific disabled code`);
 }
 // scopeهای حیاتی
 for (const scope of ["'public_status'", "'get_context'", "'save_quote'", "'board_context'", "'board_save'", "'catalog'", "'site_event'", "'workflow_'"]) {

@@ -299,3 +299,110 @@ export function openTransformerPdfReport(data) {
   window.open(url, '_blank');
   window.setTimeout(() => URL.revokeObjectURL(url), 120000);
 }
+
+/* ==========================================================================
+   گزارش برد (نسخه ۱۶۸) — همان کیفیت و ساختار دیتاشیت ترانس:
+   سربرگ + بخش‌های شماره‌دار + نقشهٔ ابعادی + جدول ریز + جمع نهایی + پابرگ.
+   ========================================================================== */
+function boardSvgHtml(geometry = {}) {
+  const w = Number(geometry.width_mm) || 100;
+  const h = Number(geometry.height_mm) || 60;
+  const pad = 26;
+  const scale = Math.min(320 / (w + pad), 200 / (h + pad));
+  const bw = w * scale;
+  const bh = h * scale;
+  const hole = 2 * scale;
+  const outs = Number(geometry.outputs) || 1;
+  return `<svg viewBox="0 0 ${bw + pad * 2} ${bh + pad * 2}" width="100%" style="max-width:360px;display:block;margin:8px auto" xmlns="http://www.w3.org/2000/svg">
+    <rect x="${pad}" y="${pad}" width="${bw}" height="${bh}" rx="3" fill="#fbfdff" stroke="#10243d" stroke-width="1.4"/>
+    <rect x="${pad + bw * 0.06}" y="${pad + bh * 0.1}" width="${bw * 0.28}" height="${bh * 0.34}" fill="#fff" stroke="#9aa7b4" stroke-dasharray="3 2"/>
+    <text x="${pad + bw * 0.2}" y="${pad + bh * 0.3}" font-size="8" text-anchor="middle" fill="#52626f">ورودی</text>
+    ${geometry.isolated ? `<rect x="${pad + bw * 0.45}" y="${pad + bh * 0.12}" width="${bw * 0.22}" height="${bh * 0.3}" fill="#fff8e1" stroke="#c9a02a"/><text x="${pad + bw * 0.56}" y="${pad + bh * 0.72}" font-size="7" text-anchor="middle" fill="#8a6d00">ایزولاسیون</text>` : ''}
+    <rect x="${pad + bw * 0.72}" y="${pad + bh * 0.14}" width="${bw * 0.2}" height="${bh * 0.28}" fill="#fff" stroke="#9aa7b4"/>
+    <text x="${pad + bw * 0.82}" y="${pad + bh * 0.85}" font-size="7" text-anchor="middle" fill="#52626f">خروجی ×${en(outs, 0)}</text>
+    <circle cx="${pad + 4}" cy="${pad + 4}" r="${hole}" fill="none" stroke="#10243d" stroke-width="0.8"/>
+    <circle cx="${pad + bw - 4}" cy="${pad + 4}" r="${hole}" fill="none" stroke="#10243d" stroke-width="0.8"/>
+    <circle cx="${pad + 4}" cy="${pad + bh - 4}" r="${hole}" fill="none" stroke="#10243d" stroke-width="0.8"/>
+    <circle cx="${pad + bw - 4}" cy="${pad + bh - 4}" r="${hole}" fill="none" stroke="#10243d" stroke-width="0.8"/>
+    <text x="${pad + bw / 2}" y="${pad + bh + 16}" font-size="9" text-anchor="middle" fill="#10243d">${en(w, 1)} mm</text>
+    <text x="${pad + bw + 14}" y="${pad + bh / 2}" font-size="9" text-anchor="middle" fill="#10243d" transform="rotate(90 ${pad + bw + 14} ${pad + bh / 2})">${en(h, 1)} mm</text>
+  </svg>`;
+}
+
+function boardInfoRowsFa(data) {
+  const r = data.result || {};
+  const power = r.power || {};
+  const geometry = r.geometry || {};
+  const sale = r.sale || {};
+  const outputs = (power.outputs || []).map((o) => `${number(o.voltage_v, 1)}V / ${number(o.current_a, 1)}A${o.isolated ? ' (ایزول کامل)' : ''}`).join(' · ') || '—';
+  return [
+    ['شناسه سند', esc(data.code || '—')],
+    ['عنوان پروژه', esc(data.projectTitle || '—')],
+    ['مشتری', esc(data.customerName || '—')],
+    ['شماره تماس', esc(data.customerPhone || '—')],
+    ['تعداد سفارش', `${number(sale.quantity, 0)} عدد`],
+    ['توان مبدل', `${number(power.declared_power_w, 0)} وات`],
+    ['نوع ورودی', `${(power.input_type || 'ac').toUpperCase()} — ${number(power.input_voltage_v, 0)} ولت`],
+    ['جریان ورودی', `${number(power.input_current_a, 2)} آمپر (${power.input_current_source === 'customer' ? 'ورودی مشتری' : 'محاسبه‌شده'})`],
+    ['خروجی‌ها', outputs],
+    ['ایزولاسیون', power.fully_isolated ? 'کامل ایزوله' : 'غیرایزوله / ناقص'],
+    ['ابعاد برد', `${number(geometry.width_mm, 0)} × ${number(geometry.height_mm, 0)} mm (${number(geometry.area_cm2, 1)} cm²)${geometry.estimated ? ' — برآوردی' : ''}`],
+    ['حداکثر ارتفاع قطعات', `${number(geometry.max_component_height_mm, 0)} mm`],
+    ['تعداد لایه', `${number(r.layers, 0)} لایه`],
+    ['ویژگی‌ها', (r.features || []).map((item) => item.label || item).join('، ') || '—'],
+    ['نوع تحویل', r.delivery === 'full_data' ? 'تحویل کامل دیتا و دایاگرام ساخت' : 'طراحی برای ساخت آریامن'],
+    ['ساعت مهندسی برآوردی', `${number(r.hours?.total, 1)} ساعت`],
+  ];
+}
+
+function boardLinesRowsFa(result = {}) {
+  return (result.lines || []).map((line) => `<tr><td>${esc(line.label)}</td><td class="num">${toman(line.amount_rial)}</td></tr>`).join('');
+}
+
+function boardReportPage(data = {}) {
+  const r = data.result || {};
+  const sale = r.sale || {};
+  const design = r.design || {};
+  const unit = r.unit || {};
+  const geometry = r.geometry || {};
+  const rows = boardInfoRowsFa(data);
+  const deliveryNote = r.delivery === 'full_data'
+    ? `<div class="br-note" style="background:#fff8e1;border:1px solid #e6cf8a"><b>تحویل کامل دیتا:</b> تمام دیتا و مدارها برای ساخت به شما تحویل داده می‌شود.</div>`
+    : '';
+  return `<section class="page">
+    <header class="ds-head"><div class="ds-title"><h1>گزارش برآورد طراحی برد</h1><p>Board Design Estimate &nbsp;|&nbsp; Document ID: <b>${esc(data.code || 'PREVIEW')}</b></p></div><div class="ds-logo">${data.logoUrl ? `<img src="${esc(data.logoUrl)}" alt="ARYAMAN">` : ''}</div></header>
+    ${sectionTitle('۱', 'مشخصات سفارش')}
+    <div class="ds-wrap"><table class="ds-info"><thead><tr><th>شرح</th><th>مقدار</th></tr></thead><tbody>${rows.map(([k, v]) => `<tr><td class="k">${esc(k)}</td><td class="v" dir="auto">${v}</td></tr>`).join('')}</tbody></table></div>
+    ${sectionTitle('۲', 'نقشه ابعادی برد', 'ابعاد و محدودهٔ قطعات — همان خروجی محاسبه‌گر')}
+    ${boardSvgHtml(geometry)}
+    ${sectionTitle('۳', 'ریز برآورد هزینه', 'مبنای قیمت: نسخه فعال فرمول برد سرور آریامن')}
+    <div class="ds-wrap"><table class="ds-info"><thead><tr><th>شرح</th><th>مبلغ برآورد</th></tr></thead><tbody>${boardLinesRowsFa(r)}<tr><td class="k"><b>جمع کل پروژه</b></td><td class="v num"><b>${toman(sale.total_sale_rial)}</b></td></tr></tbody></table></div>
+    ${sectionTitle('۴', 'قیمت فروش')}
+    <div class="ds-wrap"><table class="ds-info"><tbody>
+      <tr><td class="k">قیمت طراحی${r.delivery === 'full_data' ? ' (تحویل کامل دیتا)' : ''}</td><td class="v num">${toman(design.price_rial)}</td></tr>
+      <tr><td class="k">قیمت هر عدد</td><td class="v num">${toman(unit.sale_rial)}</td></tr>
+      <tr><td class="k"><b>مبلغ کل سفارش (${number(sale.quantity, 0)} عدد)</b></td><td class="v num"><b>${toman(sale.total_sale_rial)}</b></td></tr>
+    </tbody></table></div>
+    ${deliveryNote}
+    <div class="br-note">این برآورد بر اساس مشخصات اعلامی و نسخهٔ فعال فرمول قیمت‌گذاری برد آریامن محاسبه شده است؛ قیمت نهایی پس از بازبینی مهندسی و تأیید سفارش در سامانه آریامن اعلام می‌شود. اعتبار برآورد ۷ روز است.</div>
+    ${footer(data.code || 'PREVIEW', 1, 1)}
+  </section>`;
+}
+
+export function buildBoardReportHtml(data = {}) {
+  return `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(`${data.code || 'board'} — برآورد برد`)}</title><style>${buildAryamanFontFaceCss?.() || ''}${reportCss}</style></head><body>${boardReportPage(data)}</body></html>`;
+}
+
+/* همان جریان پیش‌نمایش/چاپ ترانس: نوار خاکستری بالا + دکمهٔ «چاپ / ذخیره PDF» */
+export function openBoardPdfReport(data = {}) {
+  const logoUrl = typeof window !== 'undefined' ? new URL('/assets/aryaman-report-logo.png', window.location.origin).href : '';
+  const html = buildBoardReportHtml({ ...data, logoUrl });
+  const toolbar = `<div class="print-bar"><button type="button" class="print-btn" onclick="window.print()">چاپ / ذخیره PDF</button><span>پیش‌نمایش گزارش برآورد برد — ${esc(data.code || '')}</span></div>`;
+  const withToolbar = html.replace('</body>', `${toolbar}</body>`);
+  const css = `<style>.print-bar{position:sticky;top:0;z-index:50;display:flex;align-items:center;justify-content:center;gap:12px;background:#eef1f4;padding:10px 14px;border-bottom:1px solid #d7dee8}.print-btn{background:#10243d;color:#fff;border:0;border-radius:10px;padding:9px 18px;font:inherit;font-weight:900;cursor:pointer;box-shadow:0 8px 22px rgba(16,36,61,.2)}.print-btn:hover{background:#1b3a5e}.print-bar span{font-size:12px;font-weight:800;color:#52626f}@media print{.print-bar{display:none!important}}</style>`;
+  const finalHtml = withToolbar.replace('</head>', `${css}</head>`);
+  const blob = new Blob([finalHtml], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  window.open(url, '_blank');
+  window.setTimeout(() => URL.revokeObjectURL(url), 120000);
+}

@@ -98,7 +98,7 @@ assert.match(warehouseUi, /ثبت دستی مستقل از موجودی/u);
 assert.match(warehouseUi, /اقلام دقیق ارسال‌شده/u);
 assert.doesNotMatch(financeApi, /fn_finance_issue_inventory_for_document/u, 'frontend invoice approval must never call stock issue');
 assert.match(financeApi, /fn_sync_order_reservation_for_finance_document/u);
-assert.equal(packageJson.version, '167');
+assert.equal(packageJson.version, '168');
 
 // سند ورود همیشه شماره دارد — تریگر روی INSERT و UPDATE + ترمیم سندهای بی‌شماره
 const migration156 = await readFile(new URL('../supabase/migrations/156_warehouse_receipt_number_always.sql', import.meta.url), 'utf8');

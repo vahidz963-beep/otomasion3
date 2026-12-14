@@ -17,10 +17,35 @@
   const toman = (rial) => `${numberFa(Math.round(Number(rial || 0) / 10))} تومان`;
   const toFaDigits = (value) => String(value ?? '').replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
 
+  /* 1.9.13: متن خام cURL هرگز به بازدیدکننده نشان داده نمی‌شود؛ پیام قابل‌فهم
+     جایش را می‌گیرد و متن اصلی در error.raw برای «جزئیات فنی» می‌ماند. */
+  const looksLikeCurl = (text) => /cURL error|timed out|Connection refused|Could not resolve host|SSL/i.test(String(text || ''));
+  const NET_TIMEOUT_MESSAGE = 'سرور سایت به سرویس محاسبه دسترسی ندارد (اتصال برقرار نشد). این مشکل از فرم یا تنظیمات محاسبه نیست؛ باید پشتیبانی هاست خروجی پورت ۴۴۳ به سرویس محاسبه را مجاز کند.';
+  function friendlyMessage(raw) {
+    const text = String(raw || '');
+    if (/cURL error 28|timed out/i.test(text)) return NET_TIMEOUT_MESSAGE;
+    if (/cURL error 6|Could not resolve host/i.test(text)) return 'نشانی سرویس محاسبه اشتباه است یا IP آن پیدا نمی‌شود.';
+    if (/cURL error 7|Connection refused/i.test(text)) return 'سرویس محاسبه به درخواست پاسخ نداد. چند لحظه بعد دوباره تلاش کنید.';
+    if (looksLikeCurl(text)) return 'ارتباط با سرویس محاسبه برقرار نشد. لطفاً چند لحظه بعد دوباره تلاش کنید.';
+    return text || 'ارتباط با مرکز محاسبه ناموفق بود.';
+  }
+
   async function request(url, options = {}) {
-    const response = await fetch(url, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
+    let response;
+    try {
+      response = await fetch(url, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
+    } catch (networkError) {
+      const err = new Error('ارتباط با سایت برقرار نشد. اتصال اینترنت خود را بررسی کنید و دوباره تلاش کنید.');
+      err.raw = networkError && networkError.message;
+      throw err;
+    }
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) { const err = new Error(body.message || body.error || 'ارتباط با مرکز محاسبه ناموفق بود.'); err.status = response.status; err.body = body; throw err; }
+    if (!response.ok) {
+      const raw = body.message || body.error || '';
+      const err = new Error(friendlyMessage(raw));
+      err.status = response.status; err.body = body; err.raw = raw;
+      throw err;
+    }
     return body;
   }
 
@@ -108,6 +133,7 @@
     const bobbins = catalog.bobbins || [];
     const wires = catalog.wires || [];
     root.innerHTML = `<div class="ary-head"><span>مرکز محاسبه آریامن</span><h2>محاسبه ترانس سفارشی</h2></div><div class="ary-body">
+<div class="ary-stale-notice" data-stale-notice hidden></div>
 <section class="ary-fieldset"><div class="ary-legend"><i>۱</i><div><h3>اطلاعات مشتری و سفارش</h3><small>نوع سفارش، تعداد و مشخصات تماس</small></div></div><div class="ary-grid"><label>نوع سفارش<select data-order-type><option value="sample">سفارش نمونه ترانس · ۱–۹۹ عدد</option><option value="production">سفارش تعداد · +۱۰۰ عدد</option></select></label><label>تعداد سفارش<input data-quantity type="number" min="1" max="99" value="1"></label></div><div class="ary-grid" style="margin-top:10px"><label>عنوان پروژه<input data-project></label><label>نام مشتری<input data-customer-name autocomplete="name"></label><label>شماره تماس<input data-customer-phone inputmode="tel" autocomplete="tel"></label></div></section>
 <section class="ary-fieldset"><div class="ary-legend"><i>۲</i><div><h3>انتخاب هسته و بوبین</h3><small>مدل فریت، بوبین متناظر و وضعیت گپ</small></div></div><div class="ary-grid"><label>مدل هسته<select data-core><option value="">انتخاب هسته</option>${cores.map((core) => `<option value="${esc(core.id)}" ${core.calculable ? '' : 'disabled'}>${esc(core.model_code)}${core.calculable ? '' : ' · نیازمند تکمیل'}</option>`).join('')}</select><small data-core-stock class="ary-stock-hint">پس از انتخاب، وضعیت موجودی نمایش داده می‌شود.</small></label><label>مدل بوبین<select data-bobbin disabled><option value="">ابتدا هسته را انتخاب کنید</option></select><small data-bobbin-stock class="ary-stock-hint">پس از انتخاب، وضعیت موجودی نمایش داده می‌شود.</small></label><label class="ary-check ary-span-2"><input data-gap type="checkbox"><span>هسته دارای گپ است</span></label><label class="ary-check ary-gap-value" data-gap-value-wrap><input data-gap-value type="number" min="1" step="1" placeholder="مثلاً 300"><span>مقدار گپ (µm)</span></label></div></section>
 <section class="ary-fieldset"><div class="ary-legend"><i>۳</i><div><h3>اطلاعات سیم‌پیچ‌ها</h3><small>دور، سیم، رشته، آرایش، چسب پایانی هر سیم‌پیچ و جهت</small></div></div><div data-windings-shell></div><div class="ary-winding-footer"><button type="button" data-add-winding>+ افزودن سیم‌پیچ</button></div><div class="ary-live-fill" data-live-fill><div><span>درصد پرشدگی پنجره</span><b>—</b></div><div class="ary-live-fill__track"><i></i></div><small>پس از انتخاب هسته، بوبین و سیم به‌صورت خودکار نمایش داده می‌شود.</small></div></section>
@@ -190,7 +216,7 @@
       } catch (error) {
         if (sequence !== liveSequence) return;
         liveHost.className = 'ary-live-fill';
-        liveHost.querySelector('small').textContent = error.message;
+        liveHost.querySelector('small').textContent = friendlyMessage(error && error.message);
       }
     }
 
@@ -313,7 +339,12 @@
           pendingPayload = null;
           message.innerHTML = '';
           renderOverCapacity(overEng, payload);
-        } else { message.innerHTML = `<p class="ary-error">${esc(error.message)}</p>`; resultHost.innerHTML = ''; pendingPayload = null; }
+        } else {
+          const raw = error.raw || '';
+          message.innerHTML = `<p class="ary-error">${esc(error.message)}</p>`
+            + (raw ? `<details class="ary-tech"><summary>جزئیات فنی (برای پشتیبانی)</summary><code>${esc(raw)}</code></details>` : '');
+          resultHost.innerHTML = ''; pendingPayload = null;
+        }
       }
       finally { button.disabled = false; button.textContent = 'محاسبه و نمایش نتیجه'; }
     });
@@ -324,7 +355,7 @@
     ['pfc', 'اصلاح ضریب توان (PFC)'], ['sync', 'یکسوسازی سنکرون'], ['digital', 'کنترل دیجیتال / میکرو'],
     ['comm', 'ارتباطی (RS485/CAN/Modbus)'], ['protect', 'حفاظت‌ها (OVP/OCP/OTP/SCP)'], ['input_ovp', 'حفاظت ولتاژ ورودی'],
     ['emi', 'فیلتر EMI'], ['thermal', 'طراحی حرارتی'], ['cc_ctrl', 'کنترل جریان خروجی (CC)'],
-    ['lownoise', 'دقت بالا در نویز و ریپل'], ['adj_vout', 'ولتاژ خروجی قابل تنظیم'], ['battery', 'شارژر باتری'],
+    ['lownoise', 'دقت بالا در نویز و ریپل'], ['adj_vout', 'ولتاژ خروجی قابل تنظیم'], ['multi_out', 'چند خروجی (۲ و بیشتر)'], ['battery', 'شارژر باتری'],
     ['display', 'نمایشگر / رابط کاربری'],
   ];
 
@@ -371,7 +402,7 @@
 
   function renderBoardApp(root) {
     root.innerHTML = `<div class="ary-head"><span>مرکز محاسبه آریامن</span><h2>محاسبه هزینه طراحی برد</h2></div><div class="ary-body">
-      <div class="ary-board-section"><h3>اطلاعات سفارش</h3><div class="ary-grid">
+      <div class="ary-board-section"><div class="ary-legend"><i>۱</i><div><h3>اطلاعات سفارش</h3><small>عنوان پروژه، تعداد و مشخصات تماس</small></div></div><div class="ary-grid">
         <label class="ary-span-2">عنوان نمونه / پروژه<input data-board-project placeholder="مثلاً پاور ۱۲ ولت ۱۰ آمپر"></label>
         <label>تعداد سفارش (عدد)<input data-board-quantity type="number" min="1" max="9999" value="10"></label>
         <label>نام مشتری<input data-board-customer autocomplete="name"></label>
@@ -379,7 +410,7 @@
         <label>ایمیل (اختیاری)<input data-board-email type="email" autocomplete="email"></label>
       </div></div>
 
-      <div class="ary-board-section"><h3>۱. ورودی و خروجی</h3><div class="ary-grid">
+      <div class="ary-board-section"><div class="ary-legend"><i>۲</i><div><h3>ورودی و خروجی‌ها</h3><small>توان مبدل، نوع ورودی (AC یا DC) و خروجی‌های مورد نیاز</small></div></div><div class="ary-grid">
         <label>توان مبدل (وات)<input data-board-power type="number" min="0" step="1" value="100"></label>
         <label>ایزولاسیون<input data-board-isolated type="checkbox" checked></label>
         <div class="ary-span-2 ary-board-swtabs" data-board-inputtype><span>نوع ورودی:</span>
@@ -395,20 +426,20 @@
         <div data-board-out-list>${boardOutputRowHtml(0, { voltage_v: 12, current_a: 5, isolated: true })}</div>
       </div></div>
 
-      <div class="ary-board-section"><h3>۲. ابعاد و شکل کار</h3><div class="ary-grid">
+      <div class="ary-board-section"><div class="ary-legend"><i>۳</i><div><h3>ابعاد و شکل کار</h3><small>عرض و ارتفاع خالی = برآورد خودکار از توان و راندمان</small></div></div><div class="ary-grid">
         <label>عرض (mm) — اختیاری<input data-board-width type="number" min="0" step="0.1" placeholder="برآورد خودکار"></label>
         <label>ارتفاع (mm) — اختیاری<input data-board-height type="number" min="0" step="0.1" placeholder="برآورد خودکار"></label>
         <label>حداکثر ارتفاع قطعات (mm)<input data-board-maxh type="number" min="0" step="0.1" value="30"></label>
         <label>شکل برد<select data-board-shape><option value="rect">مستطیل</option><option value="square">مربع</option></select></label>
       </div></div>
 
-      <div class="ary-board-section"><h3>۳. نوع تحویل</h3><div class="ary-grid">
+      <div class="ary-board-section"><div class="ary-legend"><i>۴</i><div><h3>نوع تحویل</h3><small>تحویل کامل دیتا و دایاگرام هزینهٔ طراحی را ۱٫۵ برابر می‌کند</small></div></div><div class="ary-grid">
         <label class="ary-span-2">تحویل کامل دیتا و دایاگرام
           <label class="ary-check"><input type="checkbox" data-board-fulldata><span>بله — تمام دیتا و مدارها برای ساخت به شما تحویل داده می‌شود (هزینهٔ طراحی ۱٫۵ برابر)</span></label>
         </label>
       </div></div>
 
-      <div class="ary-board-section"><h3>۴. ویژگی‌های پاور</h3>
+      <div class="ary-board-section"><div class="ary-legend"><i>۵</i><div><h3>ویژگی‌های پاور</h3><small>هر ویژگی ساعت مهندسی و تعداد قطعات را بالا می‌برد</small></div></div>
         <div class="ary-board-features">${BOARD_FEATURES.map(([key, label]) => `<label class="ary-check"><input type="checkbox" data-board-feature value="${key}"><span>${label}</span></label>`).join('')}</div>
       </div>
 
@@ -509,6 +540,11 @@
         return;
       }
       submit.disabled = true; submit.textContent = 'در حال محاسبه امن…';
+      const startedAt = Date.now();
+      const ticker = setInterval(() => {
+        const seconds = Math.round((Date.now() - startedAt) / 1000);
+        submit.textContent = seconds >= 3 ? `در حال محاسبه امن… (${numberFa(seconds)} ثانیه)` : 'در حال محاسبه امن…';
+      }, 1000);
       try {
         const data = await request(config.boardQuoteUrl, { method: 'POST', body: JSON.stringify({ payload }) });
         pendingBoard = payload;
@@ -521,12 +557,16 @@
             <div class="ary-category-title"><i>۱</i><div><h3>برآورد هزینه طراحی برد</h3><small>${esc(payload.project_title)}</small></div></div>
             ${boardSpecsHtml(result)}
             <div class="ary-summary-grid">
+              <div><small>مساحت / ابعاد</small><b>${numberFa(result.geometry?.area_cm2, 1)} cm² — ${numberFa(result.geometry?.width_mm, 0)}×${numberFa(result.geometry?.height_mm, 0)} mm${result.geometry?.estimated ? ' (برآوردی)' : ''}</b></div>
+              <div><small>ساعت مهندسی</small><b>${numberFa(result.hours?.total, 1)} ساعت</b></div>
               <div><small>قیمت طراحی${payload.delivery === 'full_data' ? ' (تحویل کامل دیتا)' : ''}</small><b>${toman(design.price_rial)}</b></div>
               <div><small>قیمت هر عدد × ${numberFa(sale.quantity, 0)}</small><b>${toman(sale.unit_sale_rial)}</b></div>
+              <div><small>تعداد سفارش</small><b>${numberFa(sale.quantity, 0)} عدد</b></div>
               <div class="total"><small>جمع کل پروژه</small><strong>${toman(sale.total_sale_rial)}</strong></div>
             </div>
             ${(result.warnings || []).map((w) => `<p class="ary-board-warn">⚠ ${esc(w)}</p>`).join('')}
             ${boardLinesHtml(result)}
+            <div class="ary-board-actions"><button type="button" class="ary-pdf" data-board-preview-pdf>دانلود PDF برآورد</button></div>
             <p class="ary-board-note">این قیمت یک برآورد تقریبی برای طراحی شماست؛ سفارش شما پس از ثبت و بررسی به قیمت دقیق و زمان دقیق اطلاع داده می‌شود.</p>
           </section>
           <div class="ary-final-zone"><div class="ary-confirm-zone"><p>پس از تأیید، قیمت دوباره در سرور بررسی و درخواست در سامانه آریامن ثبت می‌شود.</p>
@@ -534,6 +574,12 @@
             <p class="ary-error" data-board-confirm-error hidden></p>
             <button type="button" class="ary-confirm" data-board-confirm>تأیید نهایی و ثبت درخواست</button>
           </div></div></div>`;
+        const previewPdf = resultHost.querySelector('[data-board-preview-pdf]');
+        if (previewPdf) previewPdf.addEventListener('click', () => {
+          window.AryReportLogo = `${(window.AryamanCalculatorConfig || {}).pluginUrl || ''}assets/aryaman-report-logo.png`;
+          const html = window.AryReportBuildBoard({ code: 'PREVIEW', projectTitle: payload.project_title, customerName: payload.customer_name, customerPhone: payload.customer_phone, model: payload, result });
+          openReportInPage(html, 'پیش‌فاکتور برآورد برد');
+        });
         resultHost.querySelector('[data-board-confirm]').addEventListener('click', async (event) => {
           const confirmButton = event.currentTarget;
           const confirmError = resultHost.querySelector('[data-board-confirm-error]');
@@ -552,13 +598,19 @@
             });
             zone.querySelector('[data-board-print]').addEventListener('click', () => {
               window.AryReportLogo = `${(window.AryamanCalculatorConfig || {}).pluginUrl || ''}assets/aryaman-report-logo.png`;
-              const html = window.AryReportBuildBoard({ code: confirmed.quote_code, projectTitle: pendingBoard.project_title, customerName: pendingBoard.customer_name, model: pendingBoard, result: (lastBoard || {}).result || {} });
+              const html = window.AryReportBuildBoard({ code: confirmed.quote_code, projectTitle: pendingBoard.project_title, customerName: pendingBoard.customer_name, customerPhone: pendingBoard.customer_phone, model: pendingBoard, result: (lastBoard || {}).result || {} });
               openReportInPage(html, `برآورد برد — ${confirmed.quote_code}`);
             });
           } catch (error) { showError(error.message); confirmButton.disabled = false; confirmButton.textContent = 'تأیید نهایی و ثبت درخواست'; }
         });
-      } catch (error) { message.innerHTML = `<p class="ary-error">${esc(error.message)}</p>`; resultHost.innerHTML = ''; pendingBoard = null; }
-      finally { submit.disabled = false; submit.textContent = 'محاسبه برآورد'; }
+      } catch (error) {
+        /* 1.9.13: پیام قابل‌فهم + جزئیات فنی جدا (متن خام فقط داخل details). */
+        const raw = error.raw || '';
+        message.innerHTML = `<p class="ary-error">${esc(error.message)}</p>`
+          + (raw ? `<details class="ary-tech"><summary>جزئیات فنی (برای پشتیبانی)</summary><code>${esc(raw)}</code></details>` : '');
+        resultHost.innerHTML = ''; pendingBoard = null;
+      }
+      finally { clearInterval(ticker); submit.disabled = false; submit.textContent = 'محاسبه برآورد'; }
     });
   }
 
@@ -575,12 +627,45 @@
     </div>`;
   }
 
+  /* 1.9.13: کارت خطای قابل‌فهم + دکمهٔ «تلاش دوباره» به‌جای متن خام cURL.
+     فرم ترانس بدون کاتالوگ ساخته نمی‌شود، پس اگر شبکه لنگ بزند کاربر باید
+     بتواند دوباره تلاش کند (قبلاً صفحه فقط یک متن خطای فنی نشان می‌داد). */
+  function renderCatalogError(root, error) {
+    const raw = error && (error.raw || error.message);
+    root.innerHTML = `<div class="ary-disabled ary-load-error">
+      <b>محاسبه‌گر موقتاً در دسترس نیست</b>
+      <span>${esc(friendlyMessage(raw))}</span>
+      <span class="ary-load-hint">فرم محاسبه برای نمایش نیاز به دریافت فهرست هسته‌ها و بوبین‌ها از مرکز محاسبه دارد. چند لحظه بعد دوباره تلاش کنید.</span>
+      <button type="button" class="ary-retry" data-ary-retry>تلاش دوباره</button>
+      <details class="ary-tech"><summary>جزئیات فنی (برای پشتیبانی)</summary><code>${esc(raw || '—')}</code></details>
+    </div>`;
+    const retry = root.querySelector('[data-ary-retry]');
+    if (retry) retry.addEventListener('click', () => loadCatalog(root));
+  }
+
+  function renderStaleNotice(root, data) {
+    const stamp = Number(data.catalog_stale_at || 0);
+    const when = stamp ? new Date(stamp * 1000).toLocaleString('fa-IR') : '';
+    const host = root.querySelector('[data-stale-notice]');
+    if (!host) return;
+    host.hidden = false;
+    host.innerHTML = `<b>فهرست قطعات از حافظهٔ قبلی نمایش داده می‌شود</b>
+      <span>ارتباط با مرکز محاسبه در این لحظه برقرار نشد؛ اعداد قابل انتخاب هستند ولی قیمت نهایی هنگام محاسبه دوباره از سرور گرفته می‌شود.${when ? ` (آخرین به‌روزرسانی موفق: ${esc(when)})` : ''}</span>`;
+  }
+
+  async function loadCatalog(root) {
+    renderSkeleton(root);
+    try {
+      const data = await request(config.catalogUrl);
+      renderApp(root, data.catalog || {});
+      if (data.catalog_stale) renderStaleNotice(root, data);
+    } catch (error) {
+      renderCatalogError(root, error);
+    }
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
-    document.querySelectorAll('[data-aryaman-calculator]').forEach(async (root) => {
-      renderSkeleton(root);
-      try { const data = await request(config.catalogUrl); renderApp(root, data.catalog || {}); }
-      catch (error) { root.innerHTML = `<div class="ary-disabled"><b>محاسبه‌گر عمومی در دسترس نیست</b><span>${esc(error.message)}</span></div>`; }
-    });
+    document.querySelectorAll('[data-aryaman-calculator]').forEach((root) => loadCatalog(root));
     document.querySelectorAll('[data-aryaman-board]').forEach((root) => renderBoardApp(root));
   });
 })();
