@@ -36,6 +36,7 @@ import {
   getCalculatorCatalog,
   getCalculatorQuote,
   listCalculatorQuotes,
+  listTransformerQuotes,
   listBoardQuotes,
   promoteCalculatorQuote,
   publishTransformerFormula,
@@ -109,7 +110,7 @@ function Modal({ title, children, onClose, wide = false }) {
   </div>;
 }
 
-function Hero({ designer, setDesigner, section, setSection }) {
+function Hero({ designer, setDesigner, section, setSection, canSettings }) {
   return <>
     <section className="calc-hero">
       <div className="calc-hero-copy">
@@ -123,9 +124,10 @@ function Hero({ designer, setDesigner, section, setSection }) {
     </section>
     <nav className="calc-tabs" aria-label="بخش‌های مرکز محاسبه">
       <button type="button" className={section === 'design' ? 'active' : ''} onClick={() => setSection('design')}><Calculator/>محاسبه</button>
-      <button type="button" className={section === 'orders' ? 'active' : ''} onClick={() => setSection('orders')}><ClipboardList/>سفارش‌های سایت و تولید</button>
+      <button type="button" className={section === 'orders' ? 'active' : ''} onClick={() => setSection('orders')}><ClipboardList/>سفارش‌های ترانس</button>
       <button type="button" className={section === 'board-orders' ? 'active' : ''} onClick={() => setSection('board-orders')}><CircuitBoard/>سفارش‌های برد</button>
       <button type="button" className={section === 'catalog' ? 'active' : ''} onClick={() => setSection('catalog')}><Database/>مدل‌ها و اتصال انبار</button>
+      {canSettings && <button type="button" className={section === 'settings' ? 'active' : ''} onClick={() => setSection('settings')}><Settings2/>تنظیمات محاسبه</button>}
     </nav>
   </>;
 }
@@ -308,7 +310,7 @@ function TransformerDesigner({ catalog, onQuoteSaved }) {
       if (sequence !== calculationSequence.current) return;
       setResult(data);
       if (data.valid && data.quote) {
-        setSuccess(`تأیید نهایی انجام شد؛ سفارش با کد ${data.quote.public_code} در بخش «سفارش‌های سایت و تولید» ثبت شد.`);
+        setSuccess(`تأیید نهایی انجام شد؛ سفارش با کد ${data.quote.public_code} در بخش «سفارش‌های ترانس» ثبت شد.`);
         onQuoteSaved?.();
       } else {
         setConfirmError((data.errors || []).map((item) => item.message).join(' ') || 'ثبت نهایی سفارش ناموفق بود.');
@@ -732,7 +734,7 @@ function OrdersView({ refreshToken, hasRole }) {
   const canReserve = hasRole(['admin', 'sales', 'sales_manager', 'warehouse']);
   const canConsume = hasRole(['admin', 'production', 'warehouse']);
   const canPromote = hasRole(['admin', 'sales', 'sales_manager']);
-  async function load() { setLoading(true); try { setRows(await listCalculatorQuotes(200) || []); setError(''); } catch (requestError) { setError(requestError.message); } finally { setLoading(false); } }
+  async function load() { setLoading(true); try { setRows(await listTransformerQuotes(200) || []); setError(''); } catch (requestError) { setError(requestError.message); } finally { setLoading(false); } }
   useEffect(() => { load(); }, [refreshToken]); // eslint-disable-line react-hooks/exhaustive-deps
   async function act(id, operation) {
     setBusyId(id); setError('');
@@ -751,10 +753,11 @@ function OrdersView({ refreshToken, hasRole }) {
     finally { setBusyId(''); }
   }
   const visible = filter === 'all' ? rows : rows.filter((row) => row.status === filter || (filter === 'active' && ['reserved', 'in_production'].includes(row.status)));
-  if (loading) return <LoadingBlock text="در حال دریافت سفارش‌های مرکز محاسبه..."/>;
+  if (loading) return <LoadingBlock text="در حال دریافت سفارش‌های ترانس..."/>;
   return <><section className="calc-card calc-orders">
-    <div className="calc-card-title"><div><ClipboardList/><h2>سفارش‌های سایت و تولید</h2></div><div className="calc-toolbar"><select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">همه وضعیت‌ها</option><option value="calculated">محاسبه‌شده</option><option value="reserved">رزروشده</option><option value="active">فعال در تولید</option><option value="produced">تکمیل‌شده</option><option value="cancelled">لغوشده</option></select><button type="button" className="calc-secondary" onClick={load}><RefreshCw/>به‌روزرسانی</button></div></div>
+    <div className="calc-card-title"><div><ClipboardList/><h2>سفارش‌های ترانس</h2></div><div className="calc-toolbar"><select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">همه وضعیت‌ها</option><option value="calculated">محاسبه‌شده</option><option value="reserved">رزروشده</option><option value="active">فعال در تولید</option><option value="produced">تکمیل‌شده</option><option value="cancelled">لغوشده</option></select><button type="button" className="calc-secondary" onClick={load}><RefreshCw/>به‌روزرسانی</button></div></div>
     <ErrorNotice message={error}/>
+    <small className="calc-form-hint">حداکثر ۲۰۰ سفارش اخیر ترانس نمایش داده می‌شود.</small>
     <div className="calc-table-scroll"><table className="calc-orders-table"><thead><tr><th>کد</th><th>مشتری / پروژه</th><th>منبع</th><th>نوع / تعداد</th><th>قیمت Snapshot</th><th>وضعیت</th><th>اتصال</th><th>عملیات</th></tr></thead><tbody>{visible.map((row) => <tr key={row.id}><td><b>{row.am_code || row.ams_code || row.public_code}</b><small>{row.am_code ? `پایان ${row.ams_code || row.public_code}` : row.public_code}</small><small>{formatJalaliDateTime(row.created_at)}</small></td><td><b>{row.customer_name || '—'}</b><small>{row.project_title || '—'}</small></td><td>{row.source === 'wordpress' ? 'WordPress' : 'داخلی'}{row.site_order_id && <small>{row.site_order_id}</small>}</td><td>{row.order_type === 'sample' ? 'نمونه' : row.order_type === 'production' ? 'تولید' : 'طراحی'}<small>{formatNumber(row.quantity)} عدد</small></td><td>{formatToman(row.public_result_snapshot?.total_sale_rial)}</td><td><span className={`calc-status ${row.status}`}>{STATUS_LABELS[row.status] || row.status}</span></td><td><small>{row.order_id ? 'سفارش مرکزی متصل' : 'بدون سفارش مرکزی'}</small><small>{row.production_order_id ? 'تولید متصل' : ''}</small></td><td><div className="calc-row-actions"><button disabled={busyId === row.id} onClick={() => showReports(row.id)}>گزارش‌ها</button>{canPromote && !row.order_id && !['cancelled', 'produced'].includes(row.status) && <button disabled={busyId === row.id} onClick={() => act(row.id, 'promote')}>انتقال به سفارش</button>}{canReserve && ['calculated', 'approved', 'paid', 'submitted'].includes(row.status) && <button className="primary" disabled={busyId === row.id} onClick={() => act(row.id, 'reserve')}>رزرو مواد</button>}{canConsume && ['reserved', 'in_production'].includes(row.status) && <button className="success" disabled={busyId === row.id} onClick={() => act(row.id, 'consume')}>پایان تولید و کسر قطعی</button>}{canReserve && !['cancelled', 'produced'].includes(row.status) && <button className="danger" disabled={busyId === row.id} onClick={() => act(row.id, 'release')}>لغو / آزادسازی</button>}</div></td></tr>)}{!visible.length && <tr><td colSpan="8" className="calc-empty">سندی با این وضعیت وجود ندارد.</td></tr>}</tbody></table></div>
   </section>{reportQuote && <SavedQuoteReportModal quote={reportQuote} canConvert={hasRole('admin')} onConverted={async () => { setReportQuote(await getCalculatorQuote(reportQuote.id, true)); }} onClose={() => setReportQuote(null)}/>}</>;
 }
@@ -816,8 +819,8 @@ function BoardOrdersView({ refreshToken }) {
     return () => { alive = false; };
   }, [refreshToken]);
   const visible = rows.filter((row) => {
-    if (delivery === 'full_data' && row.input_snapshot?.delivery !== 'full_data') return false;
-    if (delivery === 'standard' && row.input_snapshot?.delivery === 'full_data') return false;
+    if (delivery === 'full_data' && (row.input_snapshot?.delivery || row.inputs?.delivery || row.delivery) !== 'full_data') return false;
+    if (delivery === 'standard' && (row.input_snapshot?.delivery || row.inputs?.delivery || row.delivery) === 'full_data') return false;
     if (!search.trim()) return true;
     const key = `${row.public_code || ''} ${row.customer_name || ''} ${row.project_title || ''} ${row.customer_phone || ''}`;
     return key.toLowerCase().includes(search.trim().toLowerCase());
@@ -839,8 +842,9 @@ function BoardOrdersView({ refreshToken }) {
     <div className="calc-board-stats">
       <div><small>تعداد سفارش برد</small><b>{formatNumber(visible.length)}</b></div>
       <div><small>جمع قیمت طراحی</small><b>{formatToman(totalDesign)}</b></div>
-      <div><small>تعداد کامل دیتا</small><b>{formatNumber(visible.filter((row) => row.input_snapshot?.delivery === 'full_data').length)}</b></div>
+      <div><small>تعداد کامل دیتا</small><b>{formatNumber(visible.filter((row) => (row.input_snapshot?.delivery || row.inputs?.delivery || row.delivery) === 'full_data').length)}</b></div>
     </div>
+    <small className="calc-form-hint">حداکثر ۳۰۰ سفارش اخیر برد نمایش داده می‌شود.</small>
     <div className="calc-table-scroll"><table className="calc-orders-table">
       <thead><tr><th>کد / تاریخ</th><th>مشتری / پروژه</th><th>مشخصات الکتریکی</th><th>ابعاد</th><th>ساعت</th><th>قیمت طراحی</th><th>هر عدد</th><th>تحویل</th><th>وضعیت</th><th>عملیات</th></tr></thead>
       <tbody>{visible.map((row) => {
@@ -923,15 +927,6 @@ function ConsumableModal({ mode, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   function patch(key, value) { setData((current) => ({ ...current, [key]: value })); }
-  function patchBoard(key, value) { setBoardConfig((current) => ({ ...current, [key]: Number(value) })); }
-  function patchBoardBoolean(key, value) { setBoardConfig((current) => ({ ...current, [key]: Boolean(value) })); }
-  function patchBoardNested(key, sub, value) { setBoardConfig((current) => ({ ...current, [key]: { ...(current[key] || {}), [sub]: Number(value) } })); }
-  async function submitBoard(event) {
-    event.preventDefault(); setBoardBusy(true); setBoardError('');
-    try { await publishBoardFormula(boardVersionCode, boardConfig, boardNotes); await onSaved(); }
-    catch (requestError) { setBoardError(requestError.message); }
-    finally { setBoardBusy(false); }
-  }
   async function submit(event) {
     event.preventDefault(); setBusy(true); setError('');
     try {
@@ -1072,6 +1067,15 @@ function FormulaModal({ catalog, onClose, onSaved }) {
     }).catch((requestError) => setError(requestError.message));
   }, []);
   function patch(key, value) { setConfig((current) => ({ ...current, [key]: Number(value) })); }
+  function patchBoard(key, value) { setBoardConfig((current) => ({ ...current, [key]: Number(value) })); }
+  function patchBoardBoolean(key, value) { setBoardConfig((current) => ({ ...current, [key]: Boolean(value) })); }
+  function patchBoardNested(key, sub, value) { setBoardConfig((current) => ({ ...current, [key]: { ...(current[key] || {}), [sub]: Number(value) } })); }
+  async function submitBoard(event) {
+    event.preventDefault(); setBoardBusy(true); setBoardError('');
+    try { await publishBoardFormula(boardVersionCode, boardConfig, boardNotes); await onSaved(); }
+    catch (requestError) { setBoardError(requestError.message); }
+    finally { setBoardBusy(false); }
+  }
   function patchBoolean(key, value) { setConfig((current) => ({ ...current, [key]: Boolean(value) })); }
   function patchText(key, value) { setConfig((current) => ({ ...current, [key]: value || null })); }
   function patchNested(key, sub, value) { setConfig((current) => ({ ...current, [key]: { ...(current[key] || {}), [sub]: Number(value) } })); }
@@ -1177,17 +1181,10 @@ function FormulaModal({ catalog, onClose, onSaved }) {
 function CatalogView({ catalog, reload, hasRole }) {
   const [modal, setModal] = useState(null);
   const [error, setError] = useState('');
-  const [publicConfirm, setPublicConfirm] = useState(false);
-  const [boardConfirm, setBoardConfirm] = useState(false);
-  const [flagBusy, setFlagBusy] = useState(false);
-  const [boardFlagBusy, setBoardFlagBusy] = useState(false);
   const canManage = hasRole(['admin', 'warehouse', 'production']);
   const canCreateWarehouse = hasRole(['admin', 'warehouse']);
-  const isAdmin = hasRole('admin');
   const missingCores = catalog.cores.filter((core) => !(core.calculable) || !catalog.bobbins.some((bobbin) => bobbin.core_id === core.id && (bobbin.calculable)));
   async function saved() { setModal(null); await reload(); }
-  async function updateFlag(enabled) { setFlagBusy(true); setError(''); try { await setCalculatorPublicFlag(enabled, enabled ? publicConfirm : false); await reload(); setPublicConfirm(false); } catch (requestError) { setError(requestError.message); } finally { setFlagBusy(false); } }
-  async function updateBoardFlag(enabled) { setBoardFlagBusy(true); setError(''); try { await setCalculatorPublicBoardFlag(enabled, enabled ? boardConfirm : false); await reload(); setBoardConfirm(false); } catch (requestError) { setError(requestError.message); } finally { setBoardFlagBusy(false); } }
   return <div className="calc-catalog-layout">
     <section className="calc-health-grid"><div><b>{formatNumber(catalog.cores.length)}</b><span>هسته ثبت‌شده</span></div><div><b>{formatNumber(catalog.bobbins.length)}</b><span>بوبین دقیق</span></div><div><b>{formatNumber(catalog.wires.length)}</b><span>قطر سیم</span></div><div className={missingCores.length ? 'warning' : 'ok'}><b>{formatNumber(missingCores.length)}</b><span>هسته نیازمند تکمیل/اتصال</span></div></section>
     <ErrorNotice message={error}/>
@@ -1211,7 +1208,23 @@ function CatalogView({ catalog, reload, hasRole }) {
       <div className="calc-wire-grid">{(catalog.tapes || []).map((tape) => { const ready = tape.calculable; const issue = !tape.mapped ? 'بدون اتصال انبار' : !tape.unit_valid ? 'واحد اتصال باید متر باشد' : !tape.priced ? 'قیمت متر انبار ثبت نشده است' : 'نیازمند تکمیل'; return <article key={tape.id} className={ready ? 'ready' : 'incomplete'}><b>مایلار {formatNumber(tape.width_mm)} mm</b><span className={`wire-state ${ready ? 'ok' : ''}`}>{ready ? 'آماده محاسبه' : 'غیرفعال تا تکمیل'}</span><small>{ready ? `${tape.warehouse_code} · ${formatNumber(tape.available_qty)} متر` : issue}{tape.bobbin_count ? ` · ${formatNumber(tape.bobbin_count)} بوبین` : ''}</small>{canManage && <button onClick={() => setModal({ kind: 'tape', existing: tape })}><Settings2/>ویرایش / اتصال</button>}</article>; })}{!(catalog.tapes || []).length && <div className="missing"><AlertTriangle/>کاتالوگ عرضها لود نشده — Migration 149 اجرا نشده یا صفحه قدیمی است (Ctrl+F5).</div>}</div>
       {canManage && <footer className="calc-card-actions"><button className="calc-secondary" onClick={() => setModal({ kind: 'tape' })}><PackagePlus/>عرض جدید مایلار</button></footer>}
     </section>
-    {isAdmin && <section className="calc-card calc-public-flag calc-public-flag--split"><div className="calc-public-flag-head"><ShieldCheck/><span><b>فرمول محرمانه و نمایش در سایت</b><small>هر محاسبه‌گر کلید مستقل دارد؛ خاموش‌کردن یکی روی دیگری اثر ندارد.</small></span><button className="formula" onClick={() => setModal({ kind: 'formula' })}><Settings2/>نسخه فرمول و هزینه‌ها</button></div>
+    {modal && modal.kind !== 'formula' && <ComponentModal key={`${modal.kind}-${modal.existing?.id || modal.prefill?.core_id || 'new'}`} kind={modal.kind} existing={modal.existing || null} prefill={modal.prefill || null} catalog={catalog} canCreateWarehouse={canCreateWarehouse} onClose={() => setModal(null)} onSaved={saved}/>} 
+  </div>;
+}
+
+function CalculatorSettings({ catalog, reload }) {
+  const [modal, setModal] = useState(null);
+  const [error, setError] = useState('');
+  const [publicConfirm, setPublicConfirm] = useState(false);
+  const [boardConfirm, setBoardConfirm] = useState(false);
+  const [flagBusy, setFlagBusy] = useState(false);
+  const [boardFlagBusy, setBoardFlagBusy] = useState(false);
+  async function saved() { setModal(null); await reload(); }
+  async function updateFlag(enabled) { setFlagBusy(true); setError(''); try { await setCalculatorPublicFlag(enabled, enabled ? publicConfirm : false); await reload(); setPublicConfirm(false); } catch (requestError) { setError(requestError.message); } finally { setFlagBusy(false); } }
+  async function updateBoardFlag(enabled) { setBoardFlagBusy(true); setError(''); try { await setCalculatorPublicBoardFlag(enabled, enabled ? boardConfirm : false); await reload(); setBoardConfirm(false); } catch (requestError) { setError(requestError.message); } finally { setBoardFlagBusy(false); } }
+  return <div className="calc-catalog-layout">
+    <ErrorNotice message={error}/>
+    <section className="calc-card calc-public-flag calc-public-flag--split"><div className="calc-public-flag-head"><ShieldCheck/><span><b>فرمول محرمانه و نمایش در سایت</b><small>هر محاسبه‌گر کلید مستقل دارد؛ خاموش‌کردن یکی روی دیگری اثر ندارد.</small></span><button className="formula" onClick={() => setModal({ kind: 'formula' })}><Settings2/>نسخه فرمول و هزینه‌ها</button></div>
       <div className="calc-visibility-rows">
         <div className={`calc-visibility-row ${catalog.public_transformer_visible ? 'on' : 'off'}`}>
           <span className="calc-visibility-name"><Layers3/><b>محاسبه‌گر ترانس‌فرمر</b><small>{catalog.public_transformer_visible ? 'در سایت نمایش داده می‌شود' : (catalog.public_quote_enabled && !catalog.public_quote_calibrated ? 'روشن است ولی تأیید کالیبراسیون ندارد — سایت ۵۰۳ می‌گیرد' : 'در سایت نمایش داده نمی‌شود')}</small></span>
@@ -1226,9 +1239,8 @@ function CatalogView({ catalog, reload, hasRole }) {
             : <div className="calc-flag-action"><label><input type="checkbox" checked={boardConfirm} onChange={(event) => setBoardConfirm(event.target.checked)}/>کالیبراسیون نهایی برد را تأیید می‌کنم</label><button disabled={!boardConfirm || boardFlagBusy} onClick={() => updateBoardFlag(true)}>نمایش در سایت</button></div>}
         </div>
       </div>
-    </section>}
+    </section>
     {modal?.kind === 'formula' && <FormulaModal catalog={catalog} onClose={() => setModal(null)} onSaved={saved}/>}
-    {modal && modal.kind !== 'formula' && <ComponentModal key={`${modal.kind}-${modal.existing?.id || modal.prefill?.core_id || 'new'}`} kind={modal.kind} existing={modal.existing || null} prefill={modal.prefill || null} catalog={catalog} canCreateWarehouse={canCreateWarehouse} onClose={() => setModal(null)} onSaved={saved}/>} 
   </div>;
 }
 
@@ -1243,13 +1255,17 @@ export default function CalculatorModule() {
   async function loadCatalog() { setLoading(true); try { setCatalog(await getCalculatorCatalog()); setError(''); } catch (requestError) { setError(requestError.message); } finally { setLoading(false); } }
   useEffect(() => { loadCatalog(); }, []);
   return <main className="calculator-module" dir="rtl">
-    <Hero designer={designer} setDesigner={setDesigner} section={section} setSection={setSection}/>
+    <Hero designer={designer} setDesigner={setDesigner} section={section} setSection={setSection} canSettings={hasRole('admin')}/>
     <div className="calc-page-body"><ErrorNotice message={error} onClose={() => setError('')}/>{loading && <LoadingBlock/>}{!loading && catalog && <>
       {section === 'design' && designer === 'transformer' && <TransformerDesigner catalog={catalog} onQuoteSaved={() => setQuoteRefresh((value) => value + 1)}/>} 
       {section === 'design' && designer === 'board' && <BoardDesigner/>}
       {section === 'orders' && <OrdersView refreshToken={quoteRefresh} hasRole={hasRole}/>} 
       {section === 'board-orders' && <BoardOrdersView refreshToken={quoteRefresh}/>}
-      {section === 'catalog' && <CatalogView catalog={catalog} reload={loadCatalog} hasRole={hasRole}/>} 
+      {section === 'catalog' && <CatalogView catalog={catalog} reload={loadCatalog} hasRole={hasRole}/>}
+      {section === 'settings' && hasRole('admin') && <CalculatorSettings catalog={catalog} reload={loadCatalog}/>} 
     </>}</div>
   </main>;
 }
+
+// Exported for component-level regression tests.
+export { FormulaModal, OrdersView, BoardOrdersView, CalculatorSettings };

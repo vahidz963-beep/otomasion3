@@ -1,3 +1,4 @@
+import { buildLoanSchedule } from './loanAmortization.js';
 import { supabase } from './supabaseClient';
 import { ARYAMAN_BRAND_FA, ARYAMAN_LOGO_DATA_URI, brandedExcelTableHtml } from './reporting';
 import { jalaliToGregorian, toPersianDigits } from './formatters';
@@ -1351,84 +1352,40 @@ function addMonthsIso(date, months) {
   return d.toISOString().slice(0, 10);
 }
 
-export async function createFinanceLoan({ loan, installments = [] }) {
-  const userId = await currentFinanceUserId();
-  const principal = Number(loan.principal_amount || 0);
-  const total = Number(loan.total_payable_amount || principal);
-  const count = Number(loan.installment_count || installments.length || 1);
-  const monthly = count > 0 ? Math.round(total / count) : total;
-  const loanRes = await supabase.from('finance_loans').insert({
-    title_fa: loan.title_fa,
-    lender_name: loan.lender_name,
-    lender_type: loan.lender_type || 'bank',
-    bank_name: loan.bank_name || null,
-    principal_amount: principal,
-    total_payable_amount: total,
-    installment_count: count,
-    installment_interval_months: Number(loan.installment_interval_months || 1),
-    interest_rate: Number(loan.interest_rate || 0),
-    received_date: loan.received_date || new Date().toISOString().slice(0, 10),
-    first_due_date: loan.first_due_date || new Date().toISOString().slice(0, 10),
-    status: loan.status || 'active',
-    notes: loan.notes || null,
-    created_by: userId,
-  }).select('id, loan_number').single();
-  assertNoError(loanRes, 'خطا در ثبت وام');
-
-  const loanId = loanRes.data.id;
-  const cleanInstallments = (installments.length ? installments : Array.from({ length: count }).map((_, i) => ({
-    installment_no: i + 1,
-    due_date: addMonthsIso(loan.first_due_date || new Date(), i * Number(loan.installment_interval_months || 1)),
-    amount_due: i === count - 1 ? total - monthly * (count - 1) : monthly,
-  }))).map((item, index) => ({
-    loan_id: loanId,
-    installment_no: Number(item.installment_no || index + 1),
-    due_date: item.due_date,
-    principal_amount: Number(item.principal_amount || item.amount_due || 0),
-    interest_amount: Number(item.interest_amount || 0),
-    fee_amount: Number(item.fee_amount || 0),
-    amount_due: Number(item.amount_due || 0),
-    status: item.status || 'pending',
-    notes: item.notes || null,
-  }));
-
-  if (cleanInstallments.length > 0) {
-    const insRes = await supabase.from('finance_loan_installments').insert(cleanInstallments);
-    assertNoError(insRes, 'خطا در ثبت اقساط وام');
-  }
-  return loanRes.data;
+// Both creation modes use one atomic database RPC; never persist a loan without its schedule.
+function loanScheduleForInput(loan) {
+  const base = String(loan.first_due_date || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(base)) throw new Error('تاریخ اولین سررسید معتبر نیست');
+  const [year, month, day] = base.split('-').map(Number);
+  const interval = Number(loan.installment_interval_months || 1);
+  return buildLoanSchedule(Number(loan.principal_amount), Number(loan.interest_rate), Number(loan.installment_count), interval).map((item, i) => {
+    const first = new Date(Date.UTC(year, month - 1 + i * interval, 1));
+    const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+    first.setUTCDate(Math.min(day, last));
+    return { ...item, due_date: first.toISOString().slice(0, 10) };
+  });
 }
-
-
-// واریز وجه وام: ثبت وام + اقساط + دریافت وجه + سند (Dr بانک/صندوق / Cr 2010) در یک تراکنش.
-// p_disburse=false همان رفتار قدیمی «فقط برنامهٔ اقساط» است — سازگار با جریان قبلی.
-export async function createFinanceLoanWithDisbursement({ loan, disbursement, installments = null }) {
-  const payload = {
-    title_fa: loan.title_fa,
-    lender_name: loan.lender_name,
-    lender_type: loan.lender_type || 'bank',
-    bank_name: loan.bank_name || '',
-    principal_amount: Number(loan.principal_amount || 0),
-    total_payable_amount: Number(loan.total_payable_amount || loan.principal_amount || 0),
-    installment_count: Number(loan.installment_count || 1),
-    installment_interval_months: Number(loan.installment_interval_months || 1),
-    interest_rate: Number(loan.interest_rate || 0),
-    received_date: loan.received_date || new Date().toISOString().slice(0, 10),
-    first_due_date: loan.first_due_date || new Date().toISOString().slice(0, 10),
-    notes: loan.notes || '',
+export async function createFinanceLoan({ loan }) {
+  return createFinanceLoanWithDisbursement({ loan, disbursement: null });
+}
+export async function createFinanceLoanWithDisbursement({ loan, disbursement }) {
+  const installments = loanScheduleForInput(loan);
+  const payload = { ...loan,
+    principal_amount: Number(loan.principal_amount),
+    total_payable_amount: installments.reduce((sum, row) => sum + row.amount_due, 0),
+    installment_count: Number(loan.installment_count),
+    installment_interval_months: Number(loan.installment_interval_months),
+    interest_rate: Number(loan.interest_rate),
   };
   const account = disbursement?.account || {};
   const res = await supabase.rpc('fn_create_loan_with_disbursement', {
-    p_loan: payload,
-    p_installments: installments,
-    p_disburse: true,
-    p_disbursement_amount: Number(disbursement?.amount || payload.principal_amount || 0),
-    p_disbursement_date: disbursement?.date || payload.received_date,
-    p_account_kind: account.account_kind || null,
-    p_account_id: account.account_id || null,
+    p_loan: payload, p_installments: installments, p_disburse: !!disbursement,
+    p_disbursement_amount: disbursement ? Number(disbursement.amount) : null,
+    p_disbursement_date: disbursement?.date || null,
+    p_account_kind: account.account_kind || null, p_account_id: account.account_id || null,
     p_idempotency_key: loan.idempotency_key || globalThis.crypto?.randomUUID?.() || `loan-${Date.now()}-${Math.random().toString(16).slice(2)}`,
   });
-  assertNoError(res, 'خطا در ثبت وام و واریز وجه آن');
+  assertNoError(res, 'خطا در ثبت وام و برنامه اقساط');
   return res.data;
 }
 
@@ -1448,33 +1405,12 @@ export async function addLoanDisbursement(loanId, payload) {
   return res.data;
 }
 
-export async function updateFinanceLoan(loanId, { loan, regenerateInstallments = true }) {
-  const rpcRes = await supabase.rpc('fn_finance_update_loan', {
-    p_loan_id: loanId,
-    p_loan: loan || {},
-    p_regenerate_installments: regenerateInstallments,
-  });
-  if (!rpcRes.error) return rpcRes.data;
-  if (!isMissingRpc(rpcRes.error)) throw new Error(rpcRes.error.message || 'خطا در ویرایش وام');
-
-  // Fallback until SQL 053 is applied: edit loan header only. Installment rebuild
-  // is handled by the RPC after migration is installed.
-  const res = await supabase.from('finance_loans').update({
-    title_fa: loan.title_fa,
-    lender_name: loan.lender_name,
-    lender_type: loan.lender_type || 'bank',
-    bank_name: loan.bank_name || null,
-    principal_amount: Number(loan.principal_amount || 0),
-    total_payable_amount: Number(loan.total_payable_amount || loan.principal_amount || 0),
-    installment_count: Number(loan.installment_count || 1),
-    installment_interval_months: Number(loan.installment_interval_months || 1),
-    interest_rate: Number(loan.interest_rate || 0),
-    received_date: loan.received_date || new Date().toISOString().slice(0, 10),
-    first_due_date: loan.first_due_date || new Date().toISOString().slice(0, 10),
-    status: loan.status || 'active',
-    notes: loan.notes || null,
-  }).eq('id', loanId).select('id').single();
-  assertNoError(res, 'خطا در ویرایش وام');
+export async function updateFinanceLoan(loanId, { loan }) {
+  const installments = loanScheduleForInput(loan);
+  const payload = { ...loan, total_payable_amount: installments.reduce((sum, row) => sum + row.amount_due, 0) };
+  const res = await supabase.rpc('fn_finance_update_loan_schedule_safe', { p_loan_id: loanId, p_loan: payload, p_installments: installments });
+  if (res.error && isMissingRpc(res.error)) throw new Error('ابتدا SQL نسخه 170 را اجرا کنید؛ ویرایش امن وام در دسترس نیست.');
+  assertNoError(res, 'خطا در ویرایش امن وام');
   return res.data;
 }
 
@@ -1518,7 +1454,8 @@ export async function archiveFinanceLoanInstallment(installmentId, reason = '') 
 }
 
 export async function updateFinanceLoanInstallment(installmentId, payload = {}) {
-  const res = await supabase.rpc('fn_finance_update_loan_installment', { p_installment_id: installmentId, p_amount_due: Number(payload.amount_due || 0), p_due_date: payload.due_date, p_notes: payload.notes || null });
+  const res = await supabase.rpc('fn_finance_update_loan_installment_rebalance', { p_installment_id: installmentId, p_amount_due: Number(payload.amount_due || 0), p_due_date: payload.due_date, p_notes: payload.notes || null });
+  if (res.error && isMissingRpc(res.error)) throw new Error('ابتدا SQL نسخه 170 را اجرا کنید؛ بازتوزیع امن اقساط فعال نیست.');
   assertNoError(res, 'خطا در ویرایش قسط وام');
   return res.data;
 }

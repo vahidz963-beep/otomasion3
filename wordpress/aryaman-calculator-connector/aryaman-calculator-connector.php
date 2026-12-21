@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Aryaman Calculator Connector
  * Description: اتصال امن مرکز محاسبه آریامن به WordPress/WooCommerce؛ قیمت‌گذاری فقط از Supabase Edge Function و با امضای HMAC انجام می‌شود.
- * Version: 1.9.13
+ * Version: 1.9.15
  * Author: Aryaman
  * Requires at least: 5.8
  * Requires PHP: 7.4
@@ -12,7 +12,7 @@
 defined('ABSPATH') || exit;
 
 final class Aryaman_Calculator_Connector {
-    const VERSION = '1.9.13';
+    const VERSION = '1.9.15';
     const OPTION = 'aryaman_calculator_connector';
     const REST_NS = 'aryaman-calculator/v1';
     const QUOTE_META = '_aryaman_quote_id';
@@ -177,14 +177,74 @@ final class Aryaman_Calculator_Connector {
             }
             if (!empty($_GET['aryaman_net_test'])) {
                 $endpoint_test = untrailingslashit((string) $options['endpoint_url']);
+                $probe_host = (string) wp_parse_url($endpoint_test, PHP_URL_HOST);
+                $probe_port = (int) (wp_parse_url($endpoint_test, PHP_URL_PORT) ?: 443);
+                $rows = [];
+
+                /* ۱) DNS: آیا هاست به IPv4 و IPv6 تبدیل می‌شود؟ */
+                $v4 = $probe_host ? @gethostbynamel($probe_host) : false;
+                $v6 = $probe_host && function_exists('dns_get_record') ? @dns_get_record($probe_host, DNS_AAAA) : false;
+                $rows[] = ['تبدیل نام (DNS) به IPv4', is_array($v4) && $v4 ? 'بله — ' . implode(', ', array_slice($v4, 0, 3)) : 'ناموفق'];
+                $rows[] = ['تبدیل نام (DNS) به IPv6', is_array($v6) && $v6 ? 'بله — ' . count($v6) . ' رکورد' : 'ندارد'];
+
+                /* ۲) اتصال خام TCP/IPv4 روی پورت سرویس — مستقل از وردپرس و cURL */
+                $sock_started = microtime(true);
+                $sock = @fsockopen($probe_host, $probe_port, $sock_errno, $sock_errstr, 8);
+                $sock_ms = (int) round((microtime(true) - $sock_started) * 1000);
+                if ($sock) { fclose($sock); }
+                $rows[] = [
+                    'اتصال مستقیم IPv4 به ' . $probe_host . ':' . $probe_port,
+                    $sock ? 'برقرار شد ✓ (' . $sock_ms . ' میلی‌ثانیه)' : 'ناموفق ✗ ' . trim($sock_errstr ?: 'بی‌پاسخ') . ' — بعد از ' . $sock_ms . ' میلی‌ثانیه'
+                ];
+
+                /* ۲-ب) تست کنترل: آیا خروجی سرور به‌طور کلی باز است یا فقط این مقصد بسته است؟ */
+                $control_started = microtime(true);
+                $control = wp_remote_get('https://api.wordpress.org/', ['timeout' => 12, 'redirection' => 0]);
+                $control_ms = (int) round((microtime(true) - $control_started) * 1000);
+                $rows[] = [
+                    'تست کنترل: api.wordpress.org (سایت سالم)',
+                    is_wp_error($control)
+                        ? 'ناموفق ✗ — ' . $control->get_error_message()
+                        : 'موفق ✓ — کد HTTP ' . (int) wp_remote_retrieve_response_code($control) . ' در ' . $control_ms . ' میلی‌ثانیه'
+                ];
+
+                /* ۳) همان تست از مسیر وردپرس (cURL) */
                 $probe = wp_remote_get($endpoint_test, ['timeout' => 15, 'redirection' => 0]);
-                if (is_wp_error($probe)) {
-                    echo '<div class="notice notice-error inline" style="margin:12px 0"><p><strong>نتیجهٔ تست شبکه:</strong> ناموفق — <code>' . esc_html($probe->get_error_message()) . '</code></p>'
-                       . '<p>یعنی سرور همین سایت نمی‌تواند به سرویس محاسبه وصل شود. این مشکل از کد نیست؛ با پشتیبانی هاست تماس بگیرید و بگویید دامنهٔ <code>*.supabase.co</code> (پورت ۴۴۳) برای سرور سایت مسدود است.</p></div>';
-                } else {
-                    $probe_code = (int) wp_remote_retrieve_response_code($probe);
-                    echo '<div class="notice notice-success inline" style="margin:12px 0"><p><strong>نتیجهٔ تست شبکه:</strong> موفق ✓ — کد پاسخ HTTP: <code>' . esc_html((string) $probe_code) . '</code> (کد ۴۰۵ طبیعی است: این آدرس فقط POST می‌پذیرد)</p></div>';
+                $wp_ok = !is_wp_error($probe);
+                $rows[] = [
+                    'درخواست وردپرس (cURL) به نشانی سرویس',
+                    $wp_ok
+                        ? 'موفق ✓ — کد HTTP ' . (int) wp_remote_retrieve_response_code($probe) . ' (۴۰۵ طبیعی است)'
+                        : 'ناموفق ✗ — ' . $probe->get_error_message()
+                ];
+
+                $all_ok = $wp_ok;
+                echo '<div class="notice ' . ($all_ok ? 'notice-success' : 'notice-error') . ' inline" style="margin:12px 0">';
+                echo '<p><strong>نتیجهٔ تست شبکه:</strong> ' . ($all_ok ? 'موفق ✓' : 'ناموفق ✗') . '</p>';
+                echo '<table class="widefat striped" style="max-width:760px;margin:8px 0"><tbody>';
+                foreach ($rows as $row) {
+                    echo '<tr><td style="width:290px"><strong>' . esc_html($row[0]) . '</strong></td><td><code>' . esc_html($row[1]) . '</code></td></tr>';
                 }
+                echo '</tbody></table>';
+                echo '<p><strong>نشانی آزمایش‌شده:</strong> <code>' . esc_html($endpoint_test ?: '— تعریف نشده —') . '</code></p>';
+                if (!$all_ok) {
+                    if (is_wp_error($control)) {
+                        echo '<p><strong>تشخیص:</strong> حتی اتصال به یک سایت سالم دیگر هم ناموفق است ⇒ <strong>خروجی شبکهٔ سرور به‌طور کامل مسدود است</strong>. این را به پشتیبانی هاست بدهید.</p>';
+                    } elseif (!$sock && is_array($v4) && $v4) {
+                        echo '<p><strong>تشخیص:</strong> نام دامنه به IP تبدیل می‌شود ولی اتصال روی پورت ' . esc_html((string) $probe_port) . ' برقرار نمی‌شود ⇒ <strong>خروجی این پورت از سرور سایت مسدود است</strong>. این را به پشتیبانی هاست بدهید.</p>';
+                    } elseif (!is_array($v4) || !$v4) {
+                        echo '<p><strong>تشخیص:</strong> نام دامنه روی سرور قابل تبدیل نیست ⇒ مشکل DNS سرور است. سرورهای نام (resolver) را به ۱.۱.۱.۱ و ۸.۸.۸.۸ تغییر دهید.</p>';
+                    } else {
+                        echo '<p><strong>تشخیص:</strong> اتصال برقرار می‌شود ولی درخواست وردپرس شکست می‌خورد ⇒ مشکل در لایهٔ TLS/cURL است (معمولاً گواهی یا فایروال لایهٔ ۷).</p>';
+                    }
+                }
+                echo '<p><strong>متن آمادهٔ تیکت به هاست:</strong></p>';
+                echo '<textarea readonly rows="4" style="width:100%;max-width:760px;font-family:monospace;direction:ltr">' . esc_textarea(
+                    'سلام. سرور ' . home_url() . ' نمی‌تواند به ' . $probe_host . ' روی پورت ' . $probe_port . ' وصل شود. '
+                    . 'لطفاً بررسی کنید که خروجی (outbound) TCP پورت ' . $probe_port . ' به مقصد ' . $probe_host . ' و ' . ($probe_host ? preg_replace('/^[^.]+/', '*.', $probe_host) : '*.supabase.co') . ' برای این سرور باز باشد. '
+                    . 'نتیجهٔ آزمایش از خود سرور: ' . ($sock ? 'اتصال TCP برقرار شد' : 'اتصال TCP برقرار نشد') . ($wp_ok ? '' : ' — خطای cURL: ' . $probe->get_error_message()) . '. سپاس.'
+                ) . '</textarea>';
+                echo '</div>';
             }
             $net_test_url = add_query_arg(['aryaman_net_test' => '1'], admin_url('options-general.php?page=aryaman-calculator'));
             ?>

@@ -164,5 +164,37 @@ let accessBlocked = false;
 try { await db.query(`select public.fn_add_loan_disbursement('${oldLoan}', 10000000, current_date, 'bank', $1, null, 'loan-backfill-4')`, [bank]); } catch { accessBlocked = true; }
 if (!accessBlocked) throw new Error('role guard missing on disbursement');
 
+// 170: rebalancing conserves the scheduled total and all accounting components.
+await db.query(`select set_config('request.jwt.claim.sub',$1,false)`, [admin]);
+const loan170 = (await db.query(`insert into public.finance_loans(title_fa,lender_name,principal_amount,total_payable_amount,installment_count,received_date,first_due_date) values('rebalance 170','test',800,1000,4,current_date,current_date) returning id`)).rows[0].id;
+for(let i=1;i<=4;i++) await db.query(`insert into public.finance_loan_installments(loan_id,installment_no,due_date,principal_amount,interest_amount,fee_amount,amount_due) values($1,$2,current_date,200,50,0,250)`,[loan170,i]);
+let rr=(await db.query(`select * from public.finance_loan_installments where loan_id=$1 order by installment_no`,[loan170])).rows;
+await db.query(`select public.fn_finance_update_loan_installment_rebalance($1,400,current_date,'changed')`,[rr[0].id]);
+rr=(await db.query(`select * from public.finance_loan_installments where loan_id=$1 order by installment_no`,[loan170])).rows;
+if(rr.map(r=>Number(r.amount_due)).join(',')!=='400,200,200,200') throw new Error('incorrect redistribution');
+for(const [col,expected] of [['amount_due',1000],['principal_amount',800],['interest_amount',200],['fee_amount',0]]) if(Math.abs(rr.reduce((s,r)=>s+Number(r[col]),0)-expected)>0.001) throw new Error(`redistribution lost ${col}`);
+await db.query(`update public.finance_loan_installments set paid_amount=50 where id=$1`,[rr[2].id]);
+let blocked=false; try {await db.query(`select public.fn_finance_update_loan_installment_rebalance($1,300,current_date,'bad')`,[rr[0].id]);}catch{blocked=true;}
+if(!blocked) throw new Error('later partial payment did not block edit');
+const unchanged=(await db.query(`select amount_due from public.finance_loan_installments where id=$1`,[rr[0].id])).rows[0];
+if(Number(unchanged.amount_due)!==400) throw new Error('failed edit changed selected amount');
+
+const beforeEdit=(await db.query(`select total_payable_amount from public.finance_loans where id=$1`,[loan170])).rows[0];
+const editLoan=JSON.stringify({title_fa:'safe edit',lender_name:'test',principal_amount:800,total_payable_amount:1000,installment_count:4,installment_interval_months:1,interest_rate:20,first_due_date:'2027-01-01'});
+const editRows=JSON.stringify(Array.from({length:4},()=>({principal_amount:200,interest_amount:50,fee_amount:0,amount_due:250})));
+let updateBlocked=false;try {await db.query(`select public.fn_finance_update_loan_schedule_safe($1,$2::jsonb,$3::jsonb)`,[loan170,editLoan,editRows]);}catch {updateBlocked=true;}
+if(!updateBlocked) throw new Error('safe edit accepted partially paid loan');
+const afterEdit=(await db.query(`select total_payable_amount from public.finance_loans where id=$1`,[loan170])).rows[0];
+if(Number(beforeEdit.total_payable_amount)!==Number(afterEdit.total_payable_amount)) throw new Error('blocked schedule edit altered loan');
+await db.query(`update public.finance_loan_installments set paid_amount=0 where loan_id=$1`,[loan170]);
+await db.query(`select public.fn_finance_update_loan_schedule_safe($1,$2::jsonb,$3::jsonb)`,[loan170,editLoan,editRows]);
+const fullSchedule=(await db.query(`select sum(amount_due)::numeric total, sum(principal_amount)::numeric principal,count(*)::int n from public.finance_loan_installments where loan_id=$1`,[loan170])).rows[0];
+if(Number(fullSchedule.total)!==1000 || Number(fullSchedule.principal)!==800 || fullSchedule.n!==4) throw new Error('safe schedule rebuild mismatch');
+
+const atomicPlan=JSON.stringify(Array.from({length:4},(_,i)=>({installment_no:i+1,due_date:`2027-0${i+1}-01`,principal_amount:200,interest_amount:50,fee_amount:0,amount_due:250})));
+const planCreated=(await db.query(`select public.fn_create_loan_with_disbursement($1::jsonb,$2::jsonb,false,null,null,null,null,'no-disburse-170') x`,[JSON.stringify({title_fa:'plan 170',lender_name:'test',principal_amount:800,total_payable_amount:1000,installment_count:4,installment_interval_months:1}),atomicPlan])).rows[0].x;
+const planCheck=(await db.query(`select sum(principal_amount)::numeric p,sum(interest_amount)::numeric i,sum(amount_due)::numeric t,count(*)::int n from public.finance_loan_installments where loan_id=$1`,[planCreated.loan_id])).rows[0];
+if(Number(planCheck.p)!==800 || Number(planCheck.i)!==200 || Number(planCheck.t)!==1000 || planCheck.n!==4) throw new Error('atomic loan plan creation failed');
+console.log('LOAN_REBALANCE_170_OK');
 console.log('LOAN_DISBURSEMENT_INTEGRATION_OK');
 process.exit(0);

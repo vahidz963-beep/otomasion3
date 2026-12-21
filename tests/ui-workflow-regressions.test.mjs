@@ -403,7 +403,7 @@ assert.match(connectorCss, /font-size:16px/, 'mobile inputs use 16px to prevent 
 assert.match(connectorCss, /@media\(max-width:700px\)\{\s*\.aryaman-calculator/, 'dedicated mobile tuning block exists');
 assert.match(connectorCss, /\.ary-diagram-grid\{grid-template-columns:1fr\}/, 'fill diagrams stack on phones');
 const connectorPhp = readFileSync(new URL('../wordpress/aryaman-calculator-connector/aryaman-calculator-connector.php', import.meta.url), 'utf8');
-assert.match(connectorPhp, /Version: 1\.9\.13/, 'connector bumped to 1.9.13');
+assert.match(connectorPhp, /Version: 1\.9\.15/, 'connector bumped to 1.9.15');
 /* 168: تم یکسان بخش برد با سیم‌پیچی + پیام خطای شبکهٔ قابل‌فهم + multi_out */
 assert.match(connectorJs, /ary-board-section.*ary-legend/s, 'board sections use numbered legends like the winding section');
 assert.match(connectorJs, /\['multi_out',/, 'multi_out feature present on the site form');
@@ -419,6 +419,11 @@ assert.match(connectorPhp, /aryaman_last_network_error/, 'last network error rem
 assert.match(connectorPhp, /friendly_network_message/, 'shared friendly message helper for every proxy route');
 assert.match(connectorPhp, /aryaman_catalog_stale_v/, 'stale catalog kept for 7 days');
 assert.match(connectorPhp, /X-Aryaman-Catalog-Stale/, 'stale catalog response is flagged');
+/* 1.9.14: تست شبکه چندلایه + متن آمادهٔ تیکت هاست */
+assert.match(connectorPhp, /gethostbynamel/, 'network test resolves IPv4');
+assert.match(connectorPhp, /fsockopen/, 'network test opens a raw TCP socket');
+assert.match(connectorPhp, /api\.wordpress\.org/, 'network test includes a control host');
+assert.match(connectorPhp, /متن آمادهٔ تیکت به هاست/, 'network test prints a ready host ticket');
 assert.match(connectorJs, /data-ary-retry/, 'transformer load error offers a retry button');
 assert.match(connectorJs, /renderCatalogError/, 'catalog failure renders a readable card');
 assert.match(connectorJs, /catalog_stale/, 'site shows the stale-catalog notice');

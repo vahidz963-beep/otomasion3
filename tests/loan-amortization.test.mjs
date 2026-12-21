@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { loanExactPayment, loanAnnualRateFromTotal, loanInstallmentEstimate } from '../src/lib/loanAmortization.js';
+assert.equal(loanExactPayment(120000000, 0, 12), 10000000);
+const x = loanInstallmentEstimate(120000000, 24, 12);
+assert.equal(x.installmentRial, 11347152);
+assert.equal(x.totalRial, x.installmentRial * 12);
+assert.ok(Math.abs(loanAnnualRateFromTotal(120000000, x.totalRial, 12) - 24) < 0.0001);
+assert.ok(Math.abs(loanAnnualRateFromTotal(100000000, Math.round(loanExactPayment(100000000, 18, 8, 3)*8), 8, 3)-18) < 0.0001);
+assert.equal(loanAnnualRateFromTotal(1000, 1000, 10), 0);
+for (const args of [[0, 10, 12], [1000,-1,12], [1000,10,0], [1000,10,12,0]]) assert.throws(()=>loanExactPayment(...args));
+assert.throws(()=>loanAnnualRateFromTotal(1000,999,10));
+console.log('LOAN_AMORTIZATION_TESTS_OK');
+const { buildLoanSchedule } = await import('../src/lib/loanAmortization.js');
+const plan=buildLoanSchedule(120000000,24,12);
+assert.equal(plan.reduce((s,x)=>s+x.principal_amount,0),120000000);
+assert.equal(plan.reduce((s,x)=>s+x.amount_due,0),plan.reduce((s,x)=>s+x.principal_amount+x.interest_amount,0));
+assert.equal(plan.length,12);
+assert.ok(plan[0].interest_amount > plan[11].interest_amount);

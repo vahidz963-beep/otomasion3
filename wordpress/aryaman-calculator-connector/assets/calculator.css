@@ -255,5 +255,6 @@
 .ary-load-error .ary-tech summary{cursor:pointer;font-weight:800}
 .ary-load-error .ary-tech code{display:block;margin-top:6px;padding:8px 10px;background:#f4f7f9;border:1px solid #e2e8ec;border-radius:8px;font-size:11px;color:#41535f;word-break:break-word;direction:ltr;text-align:left}
 .ary-stale-notice{display:grid;gap:4px;margin:0 0 12px;padding:11px 14px;border:1px solid #ecd9a0;border-radius:11px;background:#fff8e7;direction:rtl}
+.aryaman-calculator .ary-stale-notice[hidden]{display:none!important}
 .ary-stale-notice b{color:#8a6a12;font-size:13px}
 .ary-stale-notice span{color:#6b5a2a;font-size:12px;line-height:1.85}

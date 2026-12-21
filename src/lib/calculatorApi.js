@@ -19,6 +19,10 @@ export async function listCalculatorQuotes(limit = 100) {
   return rpc('fn_calculator_list_quotes', { p_limit: limit }, 'دریافت محاسبات ثبت‌شده ناموفق بود');
 }
 
+export async function listTransformerQuotes(limit = 200) {
+  return rpc('fn_calculator_list_transformer_quotes', { p_limit: limit }, 'دریافت سفارش‌های ترانس ناموفق بود');
+}
+
 export async function getCalculatorQuote(quoteId, includeCosts = false) {
   return rpc('fn_calculator_get_quote', { p_quote_id: quoteId, p_include_costs: includeCosts }, 'دریافت سند محاسبه ناموفق بود');
 }

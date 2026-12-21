@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { JSDOM } from 'jsdom';
+const root = 'wordpress/aryaman-calculator-connector/';
+const css = fs.readFileSync(root + 'assets/calculator.css', 'utf8');
+const js = fs.readFileSync(root + 'assets/calculator.js', 'utf8');
+assert.match(js, /data-stale-notice hidden/);
+assert.match(js, /host\.hidden = false/);
+const dom = new JSDOM('<div class="aryaman-calculator"><div class="ary-stale-notice" hidden>notice</div></div>');
+const style = dom.window.document.createElement('style');
+style.textContent = css;
+dom.window.document.head.appendChild(style);
+const notice = dom.window.document.querySelector('.ary-stale-notice');
+assert.equal(dom.window.getComputedStyle(notice).display, 'none');
+notice.hidden = false;
+assert.equal(dom.window.getComputedStyle(notice).display, 'grid');
+console.log('STALE_NOTICE_HIDDEN_AND_VISIBLE_OK');
