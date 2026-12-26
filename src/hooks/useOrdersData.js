@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { fetchOrderTrackingSummary } from '../lib/financeApi';
+import { fetchGlobalOpenOrderStatus } from '../lib/openOrderStatusApi';
 
 const initialState = {
   loading: true,
   error: null,
   orders: [],
+  openStatus: null,
+  openStatusError: null,
   customers: [],
   dueFollowups: [],
   stock: [],
@@ -138,7 +141,7 @@ export function useOrdersData() {
     if (!silent) setState((s) => ({ ...s, loading: true, error: null }));
 
     // مرحله اول: فقط داده‌های ضروری تا صفحه سفارش‌ها سریع باز شود.
-    const [ordersRes, customersRes, customerCreditRes, followupsRes, templatesRes, stepsRes] = await Promise.all([
+    const [ordersRes, customersRes, customerCreditRes, followupsRes, templatesRes, stepsRes, openStatusRes] = await Promise.all([
       fetchOrdersOverview({ limit: 2000 }),
       fetchCustomerContacts({ detailed: false }),
       supabase
@@ -159,6 +162,7 @@ export function useOrdersData() {
         .from('order_workflow_template_steps')
         .select('id, template_id, stage_key, stage_order, stage_name_fa, stage_name_en, responsible_role, notify_role_on_enter, is_required, is_terminal, is_active')
         .order('stage_order', { ascending: true }),
+      fetchGlobalOpenOrderStatus(),
     ]);
 
     const customerCreditById = Object.fromEntries((customerCreditRes.data || []).map((row) => [row.id, row]));
@@ -175,6 +179,8 @@ export function useOrdersData() {
       loading: false,
       error: criticalError,
       orders,
+      openStatus: openStatusRes.error ? null : openStatusRes.data,
+      openStatusError: openStatusRes.error || null,
       customers: customersRes.error ? previous.customers : customerRows,
       dueFollowups: followupsRes.error ? previous.dueFollowups : (followupsRes.data || []),
       templates: templatesRes.error ? previous.templates : (templatesRes.data || []),

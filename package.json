@@ -18,7 +18,7 @@
     "test:backup": "node tests/backup-center.test.mjs",
     "test:server-syntax": "node --check netlify/backupService.js && node --check netlify/functions/system-backups.js && node --check netlify/functions/scheduled-backup-cleanup.js",
     "test:professional-operations": "node tests/professional-operations.integration.test.mjs",
-    "check": "npm run test:calculator && npm run test:diagram-parity && npm run test:inventory-valuation && npm run test:shipments && npm run test:jalali-input && npm run test:ui-workflows && npm run test:finance-print && npm run test:currency-output && npm run test:cashflow-edit && npm run test:backup && npm run test:server-node20 && npm run test:server-syntax && npm run test:professional-operations && npm run test:order-analysis && npm run test:tiers && npm run test:php-cart && npm run test:datasheet-placement && npm run test:php-datasheet && npm run test:php-multi && npm run test:calc-diag && npm run test:board-report && npm run test:loan-flat && npm run test:loan-amortization && npm run test:loan-integration && npm run test:calculator-settings-171 && npm run test:connector-stale-notice && npm run build",
+    "check": "npm run test:calculator && npm run test:diagram-parity && npm run test:inventory-valuation && npm run test:shipments && npm run test:jalali-input && npm run test:ui-workflows && npm run test:finance-print && npm run test:currency-output && npm run test:cashflow-edit && npm run test:backup && npm run test:server-node20 && npm run test:server-syntax && npm run test:professional-operations && npm run test:order-analysis && npm run test:open-order-global && npm run test:tiers && npm run test:php-cart && npm run test:datasheet-placement && npm run test:php-datasheet && npm run test:php-multi && npm run test:calc-diag && npm run test:board-report && npm run test:loan-flat && npm run test:loan-amortization && npm run test:loan-integration && npm run test:calculator-settings-171 && npm run test:connector-stale-notice && npm run build",
     "test:diagram-parity": "node tests/diagram-engine-parity.test.mjs",
     "test:tiers": "node tests/tiered-pricing-contract.test.mjs",
     "test:calc-diag": "node tests/calculator-api-diag.test.mjs",
@@ -33,7 +33,8 @@
     "test:connector-stale-notice": "node tests/connector-stale-notice.test.mjs && php tests/connector-stale-php-smoke.php",
     "test:server-node20": "node tests/server-supabase-node20.test.mjs",
     "test:order-analysis": "node tests/order-dashboard-metrics.test.mjs && node tests/sales-period-analytics.test.mjs && node tests/order-report-preview.test.mjs && node tests/order-analysis-interaction.test.mjs && node tests/order-detail-fetch-race.test.mjs && node tests/overhead-allocation.test.mjs",
-    "test:loan-flat": "node tests/loan-flat-interest.test.mjs && node tests/loan-flat-ui.test.mjs"
+    "test:loan-flat": "node tests/loan-flat-interest.test.mjs && node tests/loan-flat-ui.test.mjs && node tests/loan-4pct-interaction.test.mjs",
+    "test:open-order-global": "node tests/order-open-global.integration.test.mjs && node tests/order-open-hooks-ui.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",

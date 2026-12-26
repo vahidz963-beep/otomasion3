@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';import {JSDOM} from 'jsdom';import {createServer} from 'vite';
+const dom=new JSDOM('<div id="root"></div>',{url:'http://localhost'});Object.assign(globalThis,{window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,WebSocket:dom.window.WebSocket,IS_REACT_ACT_ENVIRONMENT:true});
+const React=await import('react');const {act}=React;const {createRoot}=await import('react-dom/client');
+const vite=await createServer({server:{middlewareMode:true},appType:'custom',logLevel:'error'});let root;
+try { const {LoanModal}=await vite.ssrLoadModule('/src/modules/accounting/AccountingModule.jsx');root=createRoot(document.getElementById('root'));let submitted;
+ const data={id:'a',title_fa:'test',lender_name:'bank',principal_amount:100000000,total_payable_amount:104000000,installment_count:12,installment_interval_months:1,duration_months:12,interest_rate:4,interest_method:'flat_simple',first_due_date:'2027-01-01'};
+ await act(async()=>root.render(React.createElement(LoanModal,{initial:data,accounts:[],onClose(){},onSubmit(v){submitted=v;}})));
+ const field=t=>[...document.querySelectorAll('label')].find(x=>x.textContent.includes(t)).querySelector('input');
+ const years=field('مدت وام (سال)');const set=Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,'value').set;
+ await act(async()=>{set.call(years,'2');years.dispatchEvent(new dom.window.Event('input',{bubbles:true}));years.dispatchEvent(new dom.window.Event('change',{bubbles:true}));});
+ assert.equal(field('مدت وام (ماه)').value,'24');assert.equal(field('تعداد اقساط').value,'24');
+ const box=[...document.querySelectorAll('input[type=checkbox]')].find(x=>x.parentElement.textContent.includes('تأیید می‌کنم'));await act(async()=>box.click());
+ await act(async()=>document.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true})));
+ assert.equal(submitted.loan.total_payable_amount,108000000);assert.equal(Number(submitted.loan.interest_rate),4);
+ await act(async()=>root.render(React.createElement(LoanModal,{key:'new',accounts:[],onClose(){},onSubmit(v){submitted=v;}})));
+ async function input(label,value){const el=field(label);await act(async()=>{set.call(el,value);el.dispatchEvent(new dom.window.Event('input',{bubbles:true}));el.dispatchEvent(new dom.window.Event('change',{bubbles:true}));});}
+ await input('مبلغ اصل وام ریال','100000000');await input('نرخ سود سالانه','4');await input('مدت وام (سال)','2');
+ assert.equal(field('مدت وام (ماه)').value,'24');assert.equal(field('تعداد اقساط').value,'24');
+ assert.equal(field('جمع قابل پرداخت ریال').value.replaceAll(',',''),'108000000');
+ console.log('UI_4_PERCENT_2_YEARS_TOTAL_108_PERCENT_OK');
+ await act(async()=>root.render(React.createElement(LoanModal,{key:'legacy',initial:{...data,interest_method:'legacy',duration_months:null,installment_count:24},accounts:[],onClose(){},onSubmit(v){submitted=v;}})));
+ assert.match(document.body.textContent,/روش قدیمی روی مانده/);
+ const convertBox=[...document.querySelectorAll('input[type=checkbox]')].find(x=>x.parentElement.textContent.includes('محاسبه این وام قدیمی'));
+ assert.ok(convertBox);assert.equal(convertBox.checked,false);
+ await act(async()=>convertBox.click());assert.match(document.body.textContent,/جمع ثبت‌شده قبلی/);
+ assert.equal(field('جمع قابل پرداخت ریال').value.replaceAll(',',''),'108000000');
+ const submitLegacy=document.querySelector('button[type=submit]');assert.equal(submitLegacy.disabled,true);
+ const rebuildBox=[...document.querySelectorAll('input[type=checkbox]')].find(x=>x.parentElement.textContent.includes('تأیید می‌کنم'));
+ await act(async()=>rebuildBox.click());assert.equal(submitLegacy.disabled,false);
+ await act(async()=>document.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true})));
+ assert.equal(submitted.loan.convert_legacy_to_flat,true);assert.equal(submitted.loan.total_payable_amount,108000000);
+ await act(async()=>convertBox.click());assert.equal(submitLegacy.disabled,true);assert.match(document.body.textContent,/روش قدیمی روی مانده/);
+ console.log('UI_LEGACY_EXPLICIT_CONVERSION_REBUILD_CONFIRM_OK');
+
+} finally {if(root)await act(async()=>root.unmount());await vite.close();dom.window.close();}process.exit(0);

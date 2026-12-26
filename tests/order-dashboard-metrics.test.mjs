@@ -17,3 +17,6 @@ assert.equal(isOpenOrder({current_stage:'delivered', total_stages:5, done_stages
 assert.equal(isOpenOrder({current_stage:'closed', progress_percent:80}),false);
 assert.equal(isOpenOrder({is_cancelled:true}),false);
 console.log('ORDER_METRICS_LOCAL_SET_OK');
+
+assert.equal(isOpenOrder({operations_completed:true,current_stage:'draft'}),false);
+assert.equal(isOpenOrder({operations_completed:false,current_stage:'draft',progress_percent:100}),true);

@@ -1415,8 +1415,10 @@ export async function addLoanDisbursement(loanId, payload) {
 export async function updateFinanceLoan(loanId, { loan }) {
   const installments = loanScheduleForInput(loan);
   const payload = { ...loan, total_payable_amount: installments.reduce((sum, row) => sum + row.amount_due, 0) };
-  const res = await supabase.rpc(loan.interest_method === 'flat_simple' ? 'fn_update_flat_loan_schedule' : 'fn_finance_update_loan_schedule_safe', { p_loan_id: loanId, p_loan: payload, p_installments: installments });
-  if (res.error && isMissingRpc(res.error)) throw new Error('SQL وام لازم نصب نیست؛ برای وام جدید ۱۸۸b و برای وام قبلی نسخه ۱۷۰ را بررسی کنید.');
+  const convert = loan.convert_legacy_to_flat === true && loan.interest_method === 'flat_simple';
+  const rpc = convert ? 'fn_convert_legacy_loan_to_flat' : loan.interest_method === 'flat_simple' ? 'fn_update_flat_loan_schedule' : 'fn_finance_update_loan_schedule_safe';
+  const res = await supabase.rpc(rpc, { p_loan_id: loanId, p_loan: payload, p_installments: installments, ...(convert ? { p_confirm: true } : {}) });
+  if (res.error && isMissingRpc(res.error)) throw new Error('SQL وام لازم نصب نیست؛ برای تبدیل وام قدیمی SQL_188C_LOAN_CONVERT و برای وام جدید SQL_188B_LOAN_FLAT را بررسی کنید.');
   assertNoError(res, 'خطا در ویرایش امن وام');
   return res.data;
 }

@@ -57,7 +57,7 @@ export default function Dashboard({ lang = 'fa' }) {
 
   const visibleKpis = useMemo(() => {
     const list = [];
-    if (canSales) list.push({ icon: ClipboardList, title: 'سفارش‌های باز', value: data.kpis?.active_orders || 0, accent: 'blue' });
+    if (canSales) list.push({ icon: ClipboardList, title: 'سفارش‌های باز (تمام مدت)', value: data.kpis?.active_orders ?? '—', accent: 'blue' });
     if (canFinance) list.push(
       { icon: Banknote, title: 'دریافت‌ها', value: formatMoney(data.kpis?.total_income || 0), accent: 'green' },
       { icon: FileWarning, title: 'پرداخت‌ها', value: formatMoney(data.kpis?.total_payments || 0), accent: 'red' },
@@ -107,6 +107,7 @@ export default function Dashboard({ lang = 'fa' }) {
         <section className="exec-kpi-grid">
           {visibleKpis.map((kpi) => <ExecKpi key={kpi.title} {...kpi} onClick={kpi.action === 'referrals' ? () => setActivePanel('referrals') : undefined} />)}
         </section>
+        {canSales && <p className="dashboard-message">تعداد سفارش‌های باز برای تمام دوره و همه مسیرهاست و از فیلتر تاریخ و مسیر بالا تأثیر نمی‌گیرد.</p>}
 
         {isAdmin && <section className="health-card"><HealthReport health={data.health} /></section>}
 

@@ -54,6 +54,7 @@ for (const file of files) {
   }
 }
 await db.exec(fs.readFileSync('SQL_188B_LOAN_FLAT.sql','utf8').replace(/notify\s+pgrst\s*,\s*'reload schema'\s*;/gi,''));
+await db.exec(fs.readFileSync('SQL_188C_LOAN_CONVERT.sql','utf8').replace(/notify\s+pgrst\s*,\s*'reload schema'\s*;/gi,''));
 console.log('MIGRATIONS_PGLITE_OK');
 
 const admin = '10000000-0000-4000-8000-000000000001';
@@ -222,6 +223,39 @@ await db.query(`update public.finance_loan_installments set paid_amount=1 where 
 let laterBlocked=false;try{await db.query(`select public.fn_finance_update_loan_installment_rebalance($1,70000000,'2027-05-31',null)`,[flatIds[0].id]);}catch{laterBlocked=true;}if(!laterBlocked)throw new Error('paid later flat installment failed to block change');
 rb=(await db.query(`select amount_due from public.finance_loan_installments where loan_id=$1 order by installment_no`,[f.loan_id])).rows;if(Number(rb[0].amount_due)!==74000000)throw new Error('blocked rebalance mutated schedule');
 let locked=false;try{await db.query(`select public.fn_update_flat_loan_schedule($1,$2::jsonb,$3::jsonb)`,[f.loan_id,JSON.stringify(flatLoan),JSON.stringify(flatPlan)]);}catch{locked=true;}if(!locked)throw new Error('paid flat loan rebuilt');
+
+// Explicit legacy conversion: no consent, partial payments and unauthorized roles fail atomically.
+const lc=(await db.query(`insert into public.finance_loans(title_fa,lender_name,principal_amount,total_payable_amount,installment_count,installment_interval_months,interest_rate,first_due_date) values('legacy conversion','test',100000000,104000000,24,1,4,'2027-01-01') returning id`)).rows[0].id;
+for(let i=1;i<=24;i++)await db.query(`insert into public.finance_loan_installments(loan_id,installment_no,due_date,principal_amount,interest_amount,fee_amount,amount_due) values($1,$2,'2027-01-01',4000000,100000,0,4100000)`,[lc,i]);
+const cl={title_fa:'legacy conversion',lender_name:'test',principal_amount:100000000,total_payable_amount:108000000,installment_count:24,installment_interval_months:1,duration_months:24,interest_rate:4,first_due_date:'2027-01-01'};
+const cp=buildFlatLoanSchedule(100000000,4,24,1).map((x,i)=>({...x,due_date:`${2027+Math.floor(i/12)}-${String(i%12+1).padStart(2,'0')}-01`}));
+const convert=(confirm)=>db.query(`select public.fn_convert_legacy_loan_to_flat($1,$2::jsonb,$3::jsonb,$4)`,[lc,JSON.stringify(cl),JSON.stringify(cp),confirm]);
+let noConsent=false;try{await convert(false);}catch{noConsent=true;}if(!noConsent)throw new Error('conversion without consent allowed');
+await db.query(`select set_config('request.jwt.claim.sub',$1,false)`,[anonUser]);
+let noRole=false;try{await convert(true);}catch{noRole=true;}if(!noRole)throw new Error('unauthorized conversion allowed');
+await db.query(`select set_config('request.jwt.claim.sub',$1,false)`,[admin]);
+await db.query(`update public.finance_loans set status='closed' where id=$1`,[lc]);
+let closedFail=false;try{await convert(true);}catch{closedFail=true;}if(!closedFail)throw new Error('closed loan converted');
+await db.query(`update public.finance_loans set status='active' where id=$1`,[lc]);
+let alteredPrincipal=false;try{await db.query(`select public.fn_convert_legacy_loan_to_flat($1,$2::jsonb,$3::jsonb,true)`,[lc,JSON.stringify({...cl,principal_amount:99999999}),JSON.stringify(cp)]);}catch{alteredPrincipal=true;}if(!alteredPrincipal)throw new Error('conversion changed original principal');
+const bad=structuredClone(cp);bad[0].amount_due+=1;
+let badFail=false;try{await db.query(`select public.fn_convert_legacy_loan_to_flat($1,$2::jsonb,$3::jsonb,true)`,[lc,JSON.stringify(cl),JSON.stringify(bad)]);}catch{badFail=true;}if(!badFail)throw new Error('invalid schedule conversion allowed');
+
+await db.query(`update public.finance_loan_installments set paid_amount=1 where loan_id=$1 and installment_no=2`,[lc]);
+let paidConvert=false;try{await convert(true);}catch{paidConvert=true;}if(!paidConvert)throw new Error('partially paid conversion allowed');
+let prev=(await db.query(`select interest_method,total_payable_amount from public.finance_loans where id=$1`,[lc])).rows[0];if(prev.interest_method!=='legacy'||Number(prev.total_payable_amount)!==104000000)throw new Error('failed conversion changed loan');
+await db.query(`update public.finance_loan_installments set paid_amount=0 where loan_id=$1`,[lc]);
+await convert(true);
+const converted=(await db.query(`select interest_method,duration_months,total_payable_amount from public.finance_loans where id=$1`,[lc])).rows[0];
+const totals=(await db.query(`select sum(principal_amount) p,sum(interest_amount) i,sum(amount_due) t,count(*) n from public.finance_loan_installments where loan_id=$1`,[lc])).rows[0];
+if(converted.interest_method!=='flat_simple'||converted.duration_months!==24||Number(converted.total_payable_amount)!==108000000||Number(totals.i)!==8000000||Number(totals.p)!==100000000||Number(totals.t)!==108000000||Number(totals.n)!==24)throw new Error('legacy conversion produced wrong totals');
+const audit=(await db.query(`select old_loan,old_installments,converted_by from public.finance_loan_flat_conversion_audit where loan_id=$1`,[lc])).rows;if(audit.length!==1 || Number(audit[0].old_loan.total_payable_amount)!==104000000 || audit[0].old_installments.length!==24 || audit[0].converted_by!==admin)throw new Error('conversion audit missing');
+const auditACL=(await db.query(`select has_table_privilege('authenticated','public.finance_loan_flat_conversion_audit','INSERT') can_write,has_table_privilege('anon','public.finance_loan_flat_conversion_audit','SELECT') can_read`)).rows[0];if(auditACL.can_write||auditACL.can_read)throw new Error('audit table privileges too broad');
+let duplicate=false;try{await convert(true);}catch{duplicate=true;}if(!duplicate)throw new Error('duplicate conversion accepted');
+await db.exec(fs.readFileSync('SQL_188C_LOAN_CONVERT.sql','utf8').replace(/notify\s+pgrst\s*,\s*'reload schema'\s*;/gi,''));
+const auditAgain=(await db.query(`select count(*) n from public.finance_loan_flat_conversion_audit where loan_id=$1`,[lc])).rows[0];if(Number(auditAgain.n)!==1)throw new Error('reinstall changed audit');
+const cacl=(await db.query(`select has_function_privilege('anon','public.fn_convert_legacy_loan_to_flat(uuid,jsonb,jsonb,boolean)','EXECUTE') a`)).rows[0];if(cacl.a)throw new Error('anon may execute convert');
+console.log('LEGACY_EXPLICIT_CONVERT_4_PERCENT_2_YEARS_AND_GUARDS_OK');
 const oldMethod=(await db.query(`select interest_method from public.finance_loans where id=$1`,[oldLoan])).rows[0].interest_method;
 if(oldMethod!=='legacy')throw new Error('legacy loan unexpectedly converted');
 let bypass=false;try{await db.query(`select public.fn_finance_update_loan($1,$2::jsonb,true)`,[f.loan_id,JSON.stringify(flatLoan)]);}catch{bypass=true;}if(!bypass)throw new Error('unsafe old loan edit accepted flat loan');

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { getFriendlyErrorMessage } from '../lib/errorMessages';
 
-import { isOrderComplete, isOpenOrder } from '../lib/orderDashboardMetrics';
+import { isOrderComplete } from '../lib/orderDashboardMetrics';
+import { fetchGlobalOpenOrderStatus } from '../lib/openOrderStatusApi';
 
 function dayKey(dateLike) {
   if (!dateLike) return null;
@@ -115,7 +116,7 @@ export function useDashboardData(filters) {
     const dateToExclusive = addDaysIso(filters.dateTo, 1);
 
     // مرحله اول: منابع اصلی و سبک داشبورد. هیچ گزارش سنگینی این مرحله را معطل نمی‌کند.
-    const [ordersRes, completedOrdersRes, financeRes, paymentsRes, referralsRes, checksRes] = await Promise.all([
+    const [ordersRes, completedOrdersRes, financeRes, paymentsRes, referralsRes, checksRes, openStatusRes] = await Promise.all([
       fetchDashboardOrders(filters),
       supabase
         .from('v_order_tracking')
@@ -143,6 +144,7 @@ export function useDashboardData(filters) {
         .select('id, internal_check_code, check_type, status, due_date, amount, bank_name, owner_name')
         .order('due_date', { ascending: true })
         .limit(60),
+      fetchGlobalOpenOrderStatus(),
     ]);
 
     const orders = okArray(ordersRes);
@@ -159,13 +161,12 @@ export function useDashboardData(filters) {
       if (payment.direction === 'payment') acc.payments += Number(payment.amount || 0);
       return acc;
     }, { receipts: 0, payments: 0 });
-    const activeOrders = orders.filter(isOpenOrder);
     const completedTrackingIds = new Set(completedOrdersForTrend.filter((o) => isOrderCompleted(o)).map((o) => o.id));
     const completedOrders = orders.filter((o) => isOrderCompleted(o) || completedTrackingIds.has(o.id));
     const cancelledOrders = orders.filter((o) => o.delivery_status === 'cancelled');
     const dueChecks = checks.filter((c) => !['cleared', 'cancelled'].includes(c.status) && c.due_date && new Date(c.due_date) <= new Date(Date.now() + 7 * 86400000));
 
-    const queryErrors = [ordersRes, completedOrdersRes, financeRes, paymentsRes, referralsRes, checksRes]
+    const queryErrors = [ordersRes, completedOrdersRes, financeRes, paymentsRes, referralsRes, checksRes, openStatusRes]
       .filter((r) => r?.error && !isStatementTimeout(r.error))
       .map((r) => getFriendlyErrorMessage(r.error, 'یکی از منابع اصلی داشبورد آماده نیست.'));
 
@@ -174,7 +175,7 @@ export function useDashboardData(filters) {
       loading: false,
       error: ordersRes.error && orders.length === 0 ? ordersRes.error : null,
       kpis: {
-        active_orders: activeOrders.length,
+        active_orders: openStatusRes.error ? null : openStatusRes.data.active_count,
         completed_orders: completedOrders.length,
         cancelled_orders: cancelledOrders.length,
         total_income: cashflowTotals.receipts,

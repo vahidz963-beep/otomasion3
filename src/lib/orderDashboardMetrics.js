@@ -2,7 +2,7 @@
 // The caller must separately disclose the data range and handle terminal-stage metadata.
 export function isOrderComplete(order) {
   if (!order) return false;
-  return Boolean(order.is_terminal || order.current_stage === 'closed'
+  return Boolean(order.operations_completed || order.is_terminal || order.current_stage === 'closed'
     || ['closed', 'completed'].includes(order.delivery_status));
 }
 export function isOpenOrder(order) {

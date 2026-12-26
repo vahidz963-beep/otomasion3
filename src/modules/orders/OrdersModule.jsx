@@ -52,7 +52,7 @@ import {
   createWorkflowTemplateWithSteps,
 } from '../../lib/orderApi';
 import './OrdersModule.css';
-import { orderMetrics } from '../../lib/orderDashboardMetrics';
+import { isOpenOrder, orderMetrics } from '../../lib/orderDashboardMetrics';
 import { getFriendlyErrorMessage, getTechnicalErrorMessage } from '../../lib/errorMessages';
 
 const PATH_LABELS = { trading: 'بازرگانی', rnd: 'R&D', production: 'تولید مستقیم', repair_install: 'تعمیرات و نصب' };
@@ -91,7 +91,10 @@ export default function OrdersModule({ lang = 'fa' }) {
   const canViewSalesDocuments = hasRole('admin', 'accountant', 'sales', 'sales_manager');
 
   const data = useOrdersData();
-  const activeOrders = useMemo(() => data.orders.filter((o) => o.delivery_status !== 'cancelled'), [data.orders]);
+  const activeOrders = useMemo(() => {
+    const completed = new Set(data.openStatus?.operations_completed_ids || []);
+    return data.orders.filter((o) => o.delivery_status !== 'cancelled').map((o) => ({...o, operations_completed: completed.has(o.id)}));
+  }, [data.orders, data.openStatus]);
   const activeOrderIds = useMemo(() => new Set(activeOrders.map((o) => o.id)), [activeOrders]);
   const activeDueFollowups = useMemo(() => data.dueFollowups.filter((f) => !f.related_order_id || activeOrderIds.has(f.related_order_id)), [data.dueFollowups, activeOrderIds]);
   const details = useOrderDetails(selectedOrderId, canViewSalesDocuments);
@@ -123,7 +126,11 @@ export default function OrdersModule({ lang = 'fa' }) {
       && (deliveryFilter === 'all' || o.delivery_status === deliveryFilter);
   }), [activeOrders, query, pathFilter, deliveryFilter]);
 
-  const kpis = useMemo(() => orderMetrics(activeOrders), [activeOrders]);
+  const kpis = useMemo(() => {
+    const calculated = orderMetrics(activeOrders);
+    if (!data.openStatus) return Object.fromEntries(Object.keys(calculated).map((key) => [key, null]));
+    return {...calculated, active: data.openStatus.active_count};
+  }, [activeOrders, data.openStatus]);
 
   async function runAction(fn, ok) {
     setBusy(true);
@@ -228,6 +235,7 @@ export default function OrdersModule({ lang = 'fa' }) {
       {notice && <div className={`orders-message ${notice.includes('خطا') ? 'error' : ''}`}>{notice}</div>}
       {data.loading && <div className="orders-message">در حال دریافت اطلاعات سفارش‌ها...</div>}
       {!data.loading && data.orders.length >= 2000 && <div className="orders-message warning">حداکثر ۲۰۰۰ سفارش اخیر نمایش داده شده است؛ شاخص‌ها، جست‌وجو و خروجی فقط همین محدوده را پوشش می‌دهند.</div>}
+      {data.openStatusError && <div className="orders-message error">شمارنده سراسری سفارش‌ها در دسترس نیست؛ اجرای SQL_188D_ORDER_OPEN_KPI.sql و دسترسی را بررسی کنید.</div>}
       {data.error && <div className="orders-message error">{getFriendlyErrorMessage(data.error, 'دریافت اطلاعات سفارش‌ها با خطا روبه‌رو شد.')}<br /><small dir="ltr">{getTechnicalErrorMessage(data.error)}</small></div>}
 
       {modal === 'order' && <OrderModal templates={data.templates} templateSteps={data.templateSteps} customers={data.customers} stock={data.stock} busy={busy} initialCustomerId={orderPrefill.customerId} initialOrder={orderPrefill.editing ? orderPrefill.order : null} initialItems={orderPrefill.editing ? orderPrefill.items : []} onClose={() => setModal(null)} onSubmit={(payload) => orderPrefill.editing ? runAction(() => updateOrderStageSafe({ orderId: orderPrefill.order.id, ...payload, expectedRevision: orderPrefill.order.edit_revision }), 'نسخه جدید سفارش ثبت و پیش‌فاکتور، رزرو و وابستگی‌های مجاز همگام شدند.') : runAction(() => createOrderWithItems(payload), 'سفارش جدید ثبت شد.')} />}
@@ -241,7 +249,7 @@ export default function OrdersModule({ lang = 'fa' }) {
         ].map(([key, label]) => <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>)}
       </nav>
 
-      {!data.loading && tab === 'overview' && <Overview kpis={kpis} followups={activeDueFollowups} orders={activeOrders} onOpenOrder={setSelectedOrderId} onNewFollowup={openFollowup} setTab={setTab} />}
+      {!data.loading && tab === 'overview' && <Overview kpis={kpis} followups={activeDueFollowups} orders={data.openStatus ? activeOrders : []} onOpenOrder={setSelectedOrderId} onNewFollowup={openFollowup} setTab={setTab} />}
       {!data.loading && tab === 'crm' && <CrmSection customers={data.customers} followups={activeDueFollowups} interactions={data.crmInteractions} opportunities={data.crmOpportunities} orders={activeOrders} busy={busy} onNewFollowup={openFollowup} onNewCustomer={() => openCustomerModal()} onQuickOrder={(customer) => openOrderModal({ customerId: customer.id })} onEditCustomer={(customer) => openCustomerModal(customer)} onDeactivateCustomer={(customer) => { if (window.confirm(`مشتری «${customer.company_name}» غیرفعال شود؟`)) runAction(() => deactivateCustomer(customer.id), 'مشتری غیرفعال شد.'); }} onMarkDone={(followup) => runAction(() => markCrmFollowupDone(followup.id), 'پیگیری انجام شد و از فهرست باز حذف شد.')} onExport={() => exportCrm('excel')} onPrint={printCrm} />}
       {!data.loading && tab === 'flow' && <FlowSection orders={filteredOrders} templateSteps={data.templateSteps} production={data.production} rnd={data.rnd} productionStages={data.productionStages} rndStages={data.rndStages} details={details} selectedOrder={selectedOrder} busy={busy} canDispatchShipments={canDispatchShipments} canViewSalesDocuments={canViewSalesDocuments} onOpenSalesDocument={setSelectedSalesDocumentId} onSelect={setSelectedOrderId} onEdit={openOrderEdit} onSetStage={(stage) => selectedOrder && runAction(() => setOrderStage(selectedOrder.id, stage, 'تغییر مرحله از ماژول سفارش'), 'مرحله سفارش تغییر کرد.')} onDispatch={(payload) => selectedOrder && runAction(() => dispatchOrderShipment(selectedOrder.id, payload), 'ارسال سفارش، سند خروج، کاردکس و مصرف رزرو با موفقیت ثبت شد.')} onProforma={(id) => runAction(() => createSalesProformaFromOrder(id), 'پیش‌فاکتور سفارش ساخته شد.')} onReserve={(id) => runAction(() => reserveOrderInventory(id), 'موجودی سفارش رزرو شد.')} onReferral={(id, targetModule, targetRole, label) => runAction(() => createOrderReferral({ orderId: id, targetModule, targetRole, title: `ارجاع سفارش به ${label}`, priority: 2 }), `ارجاع به ${label} ثبت شد.`)} onCancelOrder={(id) => confirmCancelOrder(activeOrders.find((o) => o.id === id) || id)} onCloseDetails={() => setSelectedOrderId(null)} />}
       {!data.loading && tab === 'list' && <ListSection orders={filteredOrders} query={query} setQuery={setQuery} pathFilter={pathFilter} setPathFilter={setPathFilter} deliveryFilter={deliveryFilter} setDeliveryFilter={setDeliveryFilter} onSelect={(id) => { setSelectedOrderId(id); setTab('flow'); }} onEdit={openOrderEdit} onCancel={confirmCancelOrder} onExcel={() => exportOrders('excel')} onPrint={printOrders} />}
@@ -254,10 +262,10 @@ export default function OrdersModule({ lang = 'fa' }) {
 }
 
 function Overview({ kpis, followups, orders, onOpenOrder, onNewFollowup, setTab }) {
-  const near = [...orders].filter((o) => o.current_stage !== 'closed' && o.delivery_status !== 'cancelled').sort((a, b) => Number(a.days_to_delivery ?? 999) - Number(b.days_to_delivery ?? 999)).slice(0, 6);
+  const near = [...orders].filter(isOpenOrder).sort((a, b) => Number(a.days_to_delivery ?? 999) - Number(b.days_to_delivery ?? 999)).slice(0, 6);
   return <>
     <section className="orders-kpis">
-      <Kpi icon="📦" label="باز" value={kpis.active} />
+      <Kpi icon="📦" label="باز · تمام مدت" value={kpis.active} />
       <Kpi icon="⚠️" label="عقب‌افتاده" value={kpis.late} danger />
       <Kpi icon="⏳" label="نزدیک تحویل" value={kpis.dueSoon} warning />
       <Kpi icon="🧾" label="نیاز مالی" value={kpis.finance} warning />
@@ -266,13 +274,14 @@ function Overview({ kpis, followups, orders, onOpenOrder, onNewFollowup, setTab 
       <Kpi icon="🔬" label="R&D" value={kpis.rnd} />
       <Kpi icon="💰" label="تسویه" value={kpis.paid} success />
     </section>
+    <p className="orders-info-note">تعداد باز در تمام مدت محاسبه می‌شود؛ سایر شاخص‌ها و فهرست بر اساس حداکثر ۲۰۰۰ سفارش اخیر هستند. تکمیل عملیات، مرحله ثبت‌شده سفارش را خودکار تغییر نمی‌دهد.</p>
     <div className="orders-grid two">
       <section className="orders-card"><CardTitle icon={CalendarClock} title="پیگیری‌های مهم CRM" action={<button onClick={() => setTab('crm')}>رفتن به CRM</button>} />{followups.length === 0 ? <Empty text="پیگیری بازی برای امروز ثبت نشده است." /> : <div className="orders-timeline">{followups.slice(0, 8).map((f) => <article key={f.id}><strong>{f.company_name}</strong><small>{f.title} · {formatDateTime(f.due_at)} · {f.assigned_to_name || '—'}</small><div className="timeline-actions"><button onClick={() => onNewFollowup({ customerId: f.customer_id, orderId: f.related_order_id || '', title: `پیگیری مجدد: ${f.title}` })}>پیگیری مجدد</button></div></article>)}</div>}</section>
       <section className="orders-card"><CardTitle icon={PackageCheck} title="نزدیک‌ترین تحویل‌ها" action={<button onClick={() => setTab('flow')}>مراحل</button>} />{near.map((o) => <button key={o.id} className="near-order" onClick={() => onOpenOrder(o.id)}><span className="near-order-main"><b>{o.customer_name}</b><small>{o.order_code} · {o.current_stage_name_fa}</small><em>{formatDate(o.expected_delivery_date)} · {daysText(o.days_to_delivery, o.delivery_status)}</em></span><Status status={o.delivery_status} /></button>)}</section>
     </div>
   </>;
 }
-function Kpi({ icon, label, value, danger, warning, success }) { return <div className={`orders-kpi ${danger ? 'danger' : warning ? 'warning' : success ? 'success' : ''}`}><i>{icon}</i><span>{label}</span><b>{formatNumber(value || 0)}</b></div>; }
+function Kpi({ icon, label, value, danger, warning, success }) { return <div className={`orders-kpi ${danger ? 'danger' : warning ? 'warning' : success ? 'success' : ''}`}><i>{icon}</i><span>{label}</span><b>{value == null ? '—' : formatNumber(value)}</b></div>; }
 
 function CrmSection({ customers, followups, interactions, opportunities, orders, busy, onNewFollowup, onNewCustomer, onQuickOrder, onEditCustomer, onDeactivateCustomer, onMarkDone, onExport, onPrint }) {
   const [search, setSearch] = useState('');
@@ -641,7 +650,7 @@ function ListSection({ orders, query, setQuery, pathFilter, setPathFilter, deliv
   const [sort, setSort] = useState({ key: 'registered_at', dir: 'desc' });
   const sortedOrders = useMemo(() => [...orders].sort((a, b) => compareOrderValues(a, b, sort)), [orders, sort]);
   const th = (key, label) => <th><button type="button" className="sort-th" onClick={() => setSort(nextSort(sort, key))}>{label}<span>{sort.key === key ? (sort.dir === 'asc' ? '▲' : '▼') : '↕'}</span></button></th>;
-  return <section className="orders-card"><div className="section-head"><CardTitle icon={Search} title="لیست سفارش‌ها" /><div><button onClick={onExcel}>Excel</button><button onClick={onPrint}>PDF</button></div></div><div className="filters"><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="جست‌وجو..." /><select value={pathFilter} onChange={(e) => setPathFilter(e.target.value)}><option value="all">همه مسیرها</option><option value="trading">بازرگانی</option><option value="rnd">R&D</option><option value="production">تولید</option><option value="repair_install">تعمیرات و نصب</option></select><select value={deliveryFilter} onChange={(e) => setDeliveryFilter(e.target.value)}><option value="all">همه وضعیت تحویل</option><option value="late">عقب‌افتاده</option><option value="due_soon">تحویل نزدیک</option><option value="on_track">طبق برنامه</option><option value="closed">بسته‌شده</option></select></div><div className="orders-table-wrap orders-list-scroll"><table className="has-row-numbers"><thead><tr><th className="row-number-column">ردیف</th>{th('order_code','کد')}{th('registered_at','تاریخ')}{th('customer_name','مشتری')}{th('customer_code','کد مشتری')}{th('contact_phone','تلفن')}{th('customer_city','شهر')}{th('preferred_contact_channel','روش ارتباط')}{th('sales_path','مسیر')}{th('current_stage_name_fa','مرحله')}{th('progress_percent','پیشرفت')}{th('days_to_delivery','روز مانده')}{th('financial_status','مالی')}{th('stock_status','انبار')}<th>عملیات</th></tr></thead><tbody>{sortedOrders.map((o, index) => <tr key={o.id}><td className="row-number-column">{index + 1}</td><td dir="ltr">{o.order_code}</td><td>{formatDate(o.registered_at)}</td><td>{o.customer_name}</td><td dir="ltr">{o.customer_code || '—'}</td><td dir="ltr">{o.contact_phone || '—'}</td><td>{o.customer_city || '—'}</td><td>{CHANNEL_LABELS[o.preferred_contact_channel] || o.preferred_contact_channel || '—'}</td><td>{PATH_LABELS[o.sales_path]}</td><td>{o.delivery_status === 'closed' || o.current_stage === 'closed' ? <span className="order-closed-indicator">بسته‌شده</span> : o.current_stage_name_fa}</td><td><span className={Number(o.progress_percent) >= 100 ? 'order-progress-complete' : 'order-progress-normal'}>{formatNumber(o.progress_percent || 0)}٪{Number(o.progress_percent) >= 100 ? ' ✓' : ''}</span></td><td>{daysText(o.days_to_delivery, o.delivery_status)}</td><td>{FINANCE_LABELS[o.financial_status] || o.financial_status}</td><td>{STOCK_LABELS[o.stock_status] || o.stock_status}</td><td><div className="row-actions"><button onClick={() => onSelect(o.id)}>جزئیات</button><button onClick={() => onEdit?.(o)}><Edit3 size={14}/> ویرایش</button><button className="danger" disabled={o.delivery_status === 'cancelled'} onClick={() => onCancel(o)}>لغو کامل</button></div></td></tr>)}</tbody></table></div></section>;
+  return <section className="orders-card"><div className="section-head"><CardTitle icon={Search} title="لیست سفارش‌ها" /><div><button onClick={onExcel}>Excel</button><button onClick={onPrint}>PDF</button></div></div><div className="filters"><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="جست‌وجو..." /><select value={pathFilter} onChange={(e) => setPathFilter(e.target.value)}><option value="all">همه مسیرها</option><option value="trading">بازرگانی</option><option value="rnd">R&D</option><option value="production">تولید</option><option value="repair_install">تعمیرات و نصب</option></select><select value={deliveryFilter} onChange={(e) => setDeliveryFilter(e.target.value)}><option value="all">همه وضعیت تحویل</option><option value="late">عقب‌افتاده</option><option value="due_soon">تحویل نزدیک</option><option value="on_track">طبق برنامه</option><option value="closed">بسته‌شده</option></select></div><div className="orders-table-wrap orders-list-scroll"><table className="has-row-numbers"><thead><tr><th className="row-number-column">ردیف</th>{th('order_code','کد')}{th('registered_at','تاریخ')}{th('customer_name','مشتری')}{th('customer_code','کد مشتری')}{th('contact_phone','تلفن')}{th('customer_city','شهر')}{th('preferred_contact_channel','روش ارتباط')}{th('sales_path','مسیر')}{th('current_stage_name_fa','مرحله')}{th('progress_percent','پیشرفت')}{th('days_to_delivery','روز مانده')}{th('financial_status','مالی')}{th('stock_status','انبار')}<th>عملیات</th></tr></thead><tbody>{sortedOrders.map((o, index) => <tr key={o.id}><td className="row-number-column">{index + 1}</td><td dir="ltr">{o.order_code}</td><td>{formatDate(o.registered_at)}</td><td>{o.customer_name}</td><td dir="ltr">{o.customer_code || '—'}</td><td dir="ltr">{o.contact_phone || '—'}</td><td>{o.customer_city || '—'}</td><td>{CHANNEL_LABELS[o.preferred_contact_channel] || o.preferred_contact_channel || '—'}</td><td>{PATH_LABELS[o.sales_path]}</td><td>{o.delivery_status === 'closed' || o.current_stage === 'closed' ? <span className="order-closed-indicator">بسته‌شده</span> : o.operations_completed ? <span title="مرحله سفارش تغییر نکرده؛ عملیات مرتبط تکمیل شده است">{o.current_stage_name_fa} · <b>عملیات تکمیل‌شده</b></span> : o.current_stage_name_fa}</td><td><span className={Number(o.progress_percent) >= 100 ? 'order-progress-complete' : 'order-progress-normal'}>{formatNumber(o.progress_percent || 0)}٪{Number(o.progress_percent) >= 100 ? ' ✓' : ''}</span></td><td>{daysText(o.days_to_delivery, o.delivery_status)}</td><td>{FINANCE_LABELS[o.financial_status] || o.financial_status}</td><td>{STOCK_LABELS[o.stock_status] || o.stock_status}</td><td><div className="row-actions"><button onClick={() => onSelect(o.id)}>جزئیات</button><button onClick={() => onEdit?.(o)}><Edit3 size={14}/> ویرایش</button><button className="danger" disabled={o.delivery_status === 'cancelled'} onClick={() => onCancel(o)}>لغو کامل</button></div></td></tr>)}</tbody></table></div></section>;
 }
 
 
