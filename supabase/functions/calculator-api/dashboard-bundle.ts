@@ -1,5 +1,5 @@
 // ============================================================
-// DASHBOARD BUNDLE — calculator-api (calculator-engine-1.4.1 + diag-141B)
+// DASHBOARD BUNDLE — calculator-api (calculator-engine-1.4.2 + sale/time)
 // تک‌فایل جایگزین برای ویرایشگر داشبورد Supabase؛ محتوای
 // index.ts + _shared/calculator-policy.js + _shared/calculator-engine.js
 // در همین فایل inline شده است. در داشبورد → Edge Functions →
@@ -32,7 +32,7 @@ function shouldPersistTransformerAction(action) {
   return transformerActionPolicy(action)?.persist === true;
 }
 
-export const CALCULATOR_ENGINE_VERSION = 'calculator-engine-1.4.1';
+export const CALCULATOR_ENGINE_VERSION = 'calculator-engine-1.4.2';
 
 const COLORS = ['#3976e8', '#0b9c91', '#9c5bd6', '#ef8b3c', '#d84e68', '#4c9e52', '#4c7c9e', '#a66b32', '#a44a9b', '#227da3', '#7d6d39', '#b24343'];
 
@@ -106,15 +106,8 @@ export function calculateTransformerGeometry({ core, bobbin, wires = [], winding
   const packingFactor = Math.max(0.05, finite(settings.packing_factor, 0.40));
   const insulationMm = positive(settings.inter_winding_insulation_mm ?? settings.interlayer_insulation_mm, 0.05);
   const density = positive(settings.copper_density_g_cm3, 8.96);
-  // Materials — workshop rules (dictated):
-  // [1] One Mylar tape roll = 66 m regardless of width (10/12/20mm...);
-  //     consumption is metered and priced from the «چسب دوازده» warehouse
-  //     item, so partial meters accumulate across many transformers.
-  // [2] Insulation after every physical layer = `insulation_wraps_per_layer`
-  //     turns (default 3) of tape, each turn `inter_winding_insulation_mm`
-  //     (0.05mm) thick → 0.15mm per layer by default, driving BOTH the radial
-  //     build and the tape length of that layer.
-  // [3] `finishing_tape_wraps` extra turns around the finished transformer.
+  // Mylar is applied once after each winding; finishing and core wraps are
+  // added separately. Roll length defaults to 66m and can be configured.
   const insulationWrapsPerLayer = Math.max(0, Math.trunc(finite(settings.insulation_wraps_per_layer, 3)));
   const tapeRollLengthM = positive(settings.mylar_tape_roll_length_m, 66);
   const finishingTapeWraps = Math.max(0, Math.trunc(finite(settings.finishing_tape_wraps, 3)));
@@ -332,7 +325,7 @@ function requireMappedAndPriced(component, label, errors) {
   const faLabel = label === 'core' ? 'هسته' : 'بوبین';
   if (!component?.warehouse_item_id) pushError(errors, `${label.toUpperCase()}_WAREHOUSE_UNMAPPED`, `${faLabel} به قلم انبار متصل نشده است.`);
   else if (!isPieceUnit(component?.unit)) pushError(errors, `${label.toUpperCase()}_UNIT_INVALID`, `واحد قلم انبار ${faLabel} باید «عدد» باشد.`);
-  if (positive(component?.current_cost_rial) <= 0) pushError(errors, `${label.toUpperCase()}_PRICE_MISSING`, `بهای روز ${faLabel} در انبار ثبت نشده است.`);
+  if (positive(component?.current_sale_rial) <= 0) pushError(errors, `${label.toUpperCase()}_PRICE_MISSING`, `قیمت فروش روز ${faLabel} در انبار ثبت نشده است.`);
 }
 
 export function calculateTransformerQuote(input = {}) {
@@ -345,7 +338,7 @@ export function calculateTransformerQuote(input = {}) {
   const wireMap = new Map(wires.map((wire) => [asId(wire.id), wire]));
   if (tape?.warehouse_item_id) {
     // بدون گارد واحد — کاربر هر قلم انباری را برای چسب انتخاب می‌کند؛ فقط قیمت لازم است.
-    if (positive(tape?.current_cost_rial) <= 0) pushError(errors, 'TAPE_PRICE_MISSING', 'بهای روز چسب انتخابی در انبار ثبت نشده است.');
+    if (positive(tape?.current_sale_rial) <= 0) pushError(errors, 'TAPE_PRICE_MISSING', 'قیمت فروش روز چسب انتخابی در انبار ثبت نشده است.');
   } else {
     // Migration 158: tape cost must never silently vanish — a missing tape item is a hard error.
     pushError(errors, 'TAPE_ITEM_MISSING', 'قلم انبار چسب مایلار انتخاب نشده است؛ در تنظیمات نسخه فرمول «قلم پیش‌فرض نوار مایلار» یا در همان بوبین «قلم انبار چسب این بوبین» را ثبت کنید تا هزینه چسب لحاظ شود.');
@@ -356,20 +349,22 @@ export function calculateTransformerQuote(input = {}) {
     const wire = wireMap.get(usage.wire_id);
     if (!wire?.warehouse_item_id) pushError(errors, 'WIRE_WAREHOUSE_UNMAPPED', `سیم ${wireLabel(wire)} به قلم انبار متصل نشده است.`);
     else if (!isGramUnit(wire?.unit)) pushError(errors, 'WIRE_UNIT_INVALID', `واحد قلم انبار سیم ${wireLabel(wire)} باید «گرم» باشد.`);
-    if (positive(wire?.current_cost_rial) <= 0) pushError(errors, 'WIRE_PRICE_MISSING', `بهای روز سیم ${wireLabel(wire)} در انبار ثبت نشده است.`);
+    if (positive(wire?.current_sale_rial) <= 0) pushError(errors, 'WIRE_PRICE_MISSING', `قیمت فروش روز سیم ${wireLabel(wire)} در انبار ثبت نشده است.`);
   });
 
-  const coreCostRial = positive(core?.current_cost_rial);
-  const bobbinCostRial = positive(bobbin?.current_cost_rial);
-  // Migration 158: formula-level copper gram price overrides every wire's
-  // warehouse gram price when configured (> 0).
-  const copperPricePerG = positive(settings.copper_price_per_g_rial);
-  const wireUnitCostRial = (wire) => (copperPricePerG > 0 ? copperPricePerG : positive(wire?.current_cost_rial));
+  const coreCostRial = positive(core?.current_sale_rial);
+  const bobbinCostRial = positive(bobbin?.current_sale_rial);
+  // Fresh warehouse sale price is the sole basis; legacy copper override is ignored.
+  const copperPricePerG = 0;
+  const wireUnitCostRial = (wire) => positive(wire?.current_sale_rial);
   const wireCostRial = geometry.wire_usage.reduce((sum, usage) => sum + usage.required_g / geometry.quantity * wireUnitCostRial(wireMap.get(usage.wire_id)), 0);
-  const speed = Math.max(1, positive(settings.winding_speed_turns_per_minute, 120));
-  const setupMinutes = positive(settings.setup_minutes_per_winding);
-  const windingMinutes = geometry.total_turns / speed + geometry.rows.length * setupMinutes;
-  const assemblyMinutes = positive(core?.assembly_time_seconds) / 60;
+  const speed = positive(settings.winding_speed_turns_per_minute);
+  if (!speed) pushError(errors, 'WINDING_SPEED_MISSING', 'سرعت دستگاه سیم‌پیچی باید در تنظیمات بیشتر از صفر باشد.');
+  if (!positive(settings.labor_hour_rial)) pushError(errors, 'LABOR_RATE_MISSING', 'نرخ دستمزد ساعتی باید در تنظیمات بیشتر از صفر باشد.');
+  const machineMinutes = speed > 0 ? geometry.total_turns / speed : 0;
+  const setupMinutes = geometry.rows.length * 0.5;
+  const windingMinutes = machineMinutes + setupMinutes;
+  const assemblyMinutes = 0.5;
   const laborMinutes = windingMinutes + assemblyMinutes;
   const laborCostRial = laborMinutes / 60 * positive(settings.labor_hour_rial);
   const operationDefinitions = [
@@ -399,7 +394,7 @@ export function calculateTransformerQuote(input = {}) {
       label: wireLabel(wire),
       quantity_per_unit_g: round(quantityPerUnitG, 6),
       unit_cost_rial_per_g: round(unitCostRial, 6),
-      unit_cost_source: copperPricePerG > 0 ? 'formula_copper_price' : 'warehouse',
+      unit_cost_source: 'warehouse_sale',
       amount_rial: round(quantityPerUnitG * unitCostRial),
     };
   });
@@ -415,7 +410,8 @@ export function calculateTransformerQuote(input = {}) {
   const tapeUnitRaw = String(tape?.unit || '').trim().toLowerCase();
   const tapeIsMeter = ['متر', 'm', 'meter', 'meters'].includes(tapeUnitRaw);
   const tapeRollLengthM = positive(settings.mylar_tape_roll_length_m, 66);
-  const tapeItemPriceRial = positive(tape?.current_cost_rial);
+  if (tape && !tapeIsMeter && tapeRollLengthM <= 0) pushError(errors, 'TAPE_ROLL_LENGTH_INVALID', 'طول رول مایلار در تنظیمات باید بیشتر از صفر باشد.');
+  const tapeItemPriceRial = positive(tape?.current_sale_rial);
   const tapePricePerMeterRial = tapeIsMeter ? tapeItemPriceRial : (tapeRollLengthM > 0 ? tapeItemPriceRial / tapeRollLengthM : 0);
   const tapePriceBasis = tapeIsMeter ? 'per_meter' : 'per_roll';
   const tapeCostPerUnitRial = tapeLengthPerUnitM * tapePricePerMeterRial;
@@ -442,7 +438,12 @@ export function calculateTransformerQuote(input = {}) {
     if (usage.warehouse_item_id) requirements.push({ component_role: 'wire', label: wireLabel(wire), warehouse_code: wire?.warehouse_code || null, warehouse_item_id: usage.warehouse_item_id, quantity_per_unit: round(usage.required_g / geometry.quantity, 6), quantity_total: usage.required_g, unit: 'گرم' });
   });
   if (tape?.warehouse_item_id && tapeLengthPerUnitM > 0) {
-    requirements.push({ component_role: 'tape', label: tape.model_code || 'چسب/نوار مایلار', warehouse_code: tape.warehouse_code || null, warehouse_item_id: tape.warehouse_item_id, quantity_per_unit: tapeLengthPerUnitM, quantity_total: round(tapeLengthPerUnitM * geometry.quantity, 6), unit: 'متر' });
+    // Inventory is expressed in the warehouse item's own unit, never meters
+    // against a roll quantity. Non-meter items retain the existing 66m/roll
+    // convention used by pricing. Round UP to avoid under-reservation.
+    const tapePerUnit = tapeIsMeter ? tapeLengthPerUnitM : (tapeRollLengthM > 0 ? tapeLengthPerUnitM / tapeRollLengthM : 0);
+    const ceil9 = (x) => Math.ceil(x * 1e9) / 1e9;
+    if (tapePerUnit > 0) requirements.push({ component_role: 'tape', label: tape.model_code || 'چسب/نوار مایلار', warehouse_code: tape.warehouse_code || null, warehouse_item_id: tape.warehouse_item_id, quantity_per_unit: ceil9(tapePerUnit), quantity_total: ceil9(tapePerUnit * geometry.quantity), unit: tape.unit });
   }
 
   // نگاشت انبار می‌تواند دو قطر سیم متفاوت را به «یک قلم انبار واحد» لینک کرده باشد؛
@@ -459,8 +460,12 @@ export function calculateTransformerQuote(input = {}) {
       requirementsByItem.set(key, row);
       mergedRequirements.push(row);
     } else {
-      existing.quantity_per_unit = round(existing.quantity_per_unit + requirement.quantity_per_unit, 6);
-      existing.quantity_total = round(existing.quantity_total + requirement.quantity_total, 6);
+      if (existing.component_role !== requirement.component_role || normalizedUnit(existing.unit) !== normalizedUnit(requirement.unit)) {
+        pushError(errors, 'WAREHOUSE_ITEM_ROLE_CONFLICT', 'یک قلم انبار برای قطعات با نقش یا واحد متفاوت انتخاب شده است؛ اتصال کالاها را اصلاح کنید.');
+        continue;
+      }
+      existing.quantity_per_unit = round(existing.quantity_per_unit + requirement.quantity_per_unit, 9);
+      existing.quantity_total = round(existing.quantity_total + requirement.quantity_total, 9);
     }
   }
   requirements.length = 0;
@@ -484,6 +489,7 @@ export function calculateTransformerQuote(input = {}) {
     engineering: geometry,
     gap_value_um: input.hasGap ? (positive(input.gapValueUm) || null) : null,
     pricing: {
+      engine_version: CALCULATOR_ENGINE_VERSION,
       currency: 'IRR',
       core_cost_rial: round(coreCostRial),
       bobbin_cost_rial: round(bobbinCostRial),
@@ -499,6 +505,8 @@ export function calculateTransformerQuote(input = {}) {
       tape_roll_length_m: tape && !tapeIsMeter ? tapeRollLengthM : null,
       tape_item_price_rial: round(tapeItemPriceRial, 6),
       tape_price_per_meter_rial: round(tapePricePerMeterRial, 6),
+      machine_minutes: round(machineMinutes),
+      setup_minutes: round(setupMinutes),
       winding_minutes: round(windingMinutes),
       assembly_minutes: round(assemblyMinutes),
       labor_minutes: round(laborMinutes),
@@ -537,14 +545,12 @@ export function calculateTransformerQuote(input = {}) {
   };
 }
 
-/* Board design estimate — every price knob is formula-configurable (Migration 142
-   exposes them in the automation UI); defaults keep the pre-142 baseline intact. */
 /* ============================================================================
    Board (power-supply) design calculator — ورژن ۲ موتور برد
    فرمول: ساعت مهندسی → بهای طراحی × ضریب ارزش → قیمت طراحی + قیمت هر عدد
    همهٔ اعداد از config فرمول (کلیدهای board_*) خوانده می‌شوند.
    ========================================================================== */
-const BOARD_FEATURES = {
+export const BOARD_FEATURES = {
   pfc:       { label: 'اصلاح ضریب توان (PFC)', hours: 16, components: 25 },
   sync:      { label: 'یکسوسازی سنکرون', hours: 10, components: 12 },
   digital:   { label: 'کنترل دیجیتال / میکروکنترلر', hours: 24, components: 18 },
@@ -578,7 +584,7 @@ function boardQtyFactor(quantity, settings) {
 }
 
 /* خروجی‌های مشتری → مدل نرمال‌شده (ولتاژ/جریان/ایزولاسیون) */
-function normalizeBoardOutputs(raw) {
+export function normalizeBoardOutputs(raw) {
   const list = Array.isArray(raw) ? raw : [];
   const outputs = list.slice(0, 6).map((row, index) => {
     const item = row && typeof row === 'object' ? row : {};
@@ -594,7 +600,7 @@ function normalizeBoardOutputs(raw) {
 }
 
 /* هندسهٔ نقشهٔ ابعادی — همان چیزی که سایت و PDF رسم می‌کنند */
-function buildBoardGeometry(model, settings = {}) {
+export function buildBoardGeometry(model, settings = {}) {
   const outputs = normalizeBoardOutputs(model.outputs);
   const width = pos(model.width_mm, 0);
   const height = pos(model.height_mm, 0);
@@ -810,7 +816,7 @@ export function calculateBoardEstimate(model = {}, settings = {}, extra = {}) {
   };
 }
 
-const BUILD_TAG = 'calc-api-141E-publicsplit';
+const BUILD_TAG = 'calc-api-142-sale-time';
 const MAX_BODY_BYTES = 64 * 1024;
 const INTERNAL_ROLES = new Set(['admin', 'sales', 'sales_manager', 'production', 'warehouse']);
 const CORS = {
@@ -1083,7 +1089,7 @@ async function calculateAndMaybeSave(raw: Record<string, unknown>, actorId: stri
     core: {
       id: context.core.id, model_code: context.core.model_code, family: context.core.family, material: context.core.material,
       effective_area_mm2: context.core.effective_area_mm2, center_leg_mm: context.core.center_leg_mm, weight_g: context.core.weight_g,
-      assembly_time_seconds: context.core.assembly_time_seconds, assembly_method: context.core.assembly_method,
+      assembly_time_seconds: 30, assembly_method: context.core.assembly_method,
       warehouse_code: context.core.warehouse_code, warehouse_name: context.core.warehouse_name,
     },
     bobbin_id: payload.bobbin_id,

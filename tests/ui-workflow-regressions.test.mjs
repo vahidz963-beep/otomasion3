@@ -403,7 +403,7 @@ assert.match(connectorCss, /font-size:16px/, 'mobile inputs use 16px to prevent 
 assert.match(connectorCss, /@media\(max-width:700px\)\{\s*\.aryaman-calculator/, 'dedicated mobile tuning block exists');
 assert.match(connectorCss, /\.ary-diagram-grid\{grid-template-columns:1fr\}/, 'fill diagrams stack on phones');
 const connectorPhp = readFileSync(new URL('../wordpress/aryaman-calculator-connector/aryaman-calculator-connector.php', import.meta.url), 'utf8');
-assert.match(connectorPhp, /Version: 1\.9\.15/, 'connector bumped to 1.9.15');
+assert.match(connectorPhp, /Version: 1\.9\.16/, 'connector bumped to 1.9.16');
 /* 168: تم یکسان بخش برد با سیم‌پیچی + پیام خطای شبکهٔ قابل‌فهم + multi_out */
 assert.match(connectorJs, /ary-board-section.*ary-legend/s, 'board sections use numbered legends like the winding section');
 assert.match(connectorJs, /\['multi_out',/, 'multi_out feature present on the site form');

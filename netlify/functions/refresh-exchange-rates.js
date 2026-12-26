@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '../supabaseServerClient.js';
 import { runExchangeRateSync } from '../exchangeRatesService.js';
 
 function response(statusCode, body) {

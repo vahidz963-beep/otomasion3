@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { fetchOrderTrackingSummary } from '../lib/financeApi';
 
@@ -46,25 +46,18 @@ function scheduleIdle(callback) {
   return setTimeout(callback, 300);
 }
 
-async function fetchOrdersOverview({ dateFrom = null, dateTo = null, salesPath = null, limit = 200 } = {}) {
-  const rpcRes = await supabase.rpc('fn_orders_fast_overview', {
+async function fetchOrdersOverview({ dateFrom = null, dateTo = null, salesPath = null, limit = 2000 } = {}) {
+  const rpcRes = await supabase.rpc('fn_orders_sales_overview_json_2000', {
     p_date_from: dateFrom,
     p_date_to: dateTo,
     p_sales_path: salesPath,
     p_limit: limit,
   });
-  if (!rpcRes.error) return { data: rpcRes.data || [], error: null };
-  if (!isMissingRelation(rpcRes.error)) return rpcRes;
+  if (!rpcRes.error) return Array.isArray(rpcRes.data) ? { data: rpcRes.data, error: null } : { data: null, error: new Error('پاسخ فهرست سفارش‌ها معتبر نیست؛ دوباره تلاش کنید.') };
+  if (isMissingRelation(rpcRes.error)) return { data: null, error: new Error('تابع فهرست ۲۰۰۰ سفارش نصب نیست؛ SQL نسخه ۱۸۸ لازم است.') };
+  return rpcRes;
 
-  let query = supabase
-    .from('v_order_lifecycle_overview')
-    .select('id, order_code, customer_id, customer_name, contact_phone, customer_city, preferred_contact_channel, acquisition_source, sales_path, current_stage, current_stage_name_fa, workflow_template_id, workflow_template_name, total_stages, done_stages, progress_percent, registered_at, expected_delivery_date, days_to_delivery, delivery_status, stock_short_items, stock_unknown_items, stock_status, proforma_count, invoice_count, invoiced_amount, paid_amount, balance_amount, financial_status')
-    .order('registered_at', { ascending: false })
-    .limit(limit);
-  if (dateFrom) query = query.gte('registered_at', dateFrom);
-  if (dateTo) query = query.lte('registered_at', dateTo);
-  if (salesPath) query = query.eq('sales_path', salesPath);
-  return query;
+
 }
 
 function jsonRows(value) {
@@ -104,15 +97,13 @@ async function fetchAccessibleOrderSalesDocuments(limit = 3000) {
 
 async function fetchOrderSalesDocuments(orderId) {
   const rpcRes = await supabase.rpc('fn_get_order_sales_documents', { p_order_id: orderId });
-  if (!rpcRes.error) return { data: jsonRows(rpcRes.data), error: null };
-  if (!isMissingRelation(rpcRes.error)) return rpcRes;
-
-  return supabase
-    .from('v_finance_document_summary')
-    .select('id, doc_number, document_type, status, issue_date, due_date, related_order_id, order_code, party_name, subtotal_amount, discount_amount, tax_amount, total_amount, paid_amount, balance_amount')
-    .eq('related_order_id', orderId)
-    .in('document_type', ['sales_proforma', 'sales_invoice'])
-    .order('issue_date', { ascending: false });
+  if (rpcRes.error) return rpcRes;
+  let rows=rpcRes.data;
+  if (typeof rows === 'string') {
+    try { rows=JSON.parse(rows); } catch { rows=null; }
+  }
+  if (!Array.isArray(rows)) return {data:null,error:new Error('دریافت اسناد سفارش ناقص یا نامعتبر است.')};
+  return {data:rows,error:null};
 }
 
 async function fetchCustomerContacts({ detailed = false } = {}) {
@@ -148,7 +139,7 @@ export function useOrdersData() {
 
     // مرحله اول: فقط داده‌های ضروری تا صفحه سفارش‌ها سریع باز شود.
     const [ordersRes, customersRes, customerCreditRes, followupsRes, templatesRes, stepsRes] = await Promise.all([
-      fetchOrdersOverview({ limit: 200 }),
+      fetchOrdersOverview({ limit: 2000 }),
       fetchCustomerContacts({ detailed: false }),
       supabase
         .from('customers')
@@ -304,18 +295,20 @@ export function useOrdersData() {
 }
 
 export function useOrderDetails(orderId, includeSalesDocuments = true) {
-  const emptyDetails = { loading: false, error: null, order: null, orderItems: [], revisions: [], credit: null, stages: [], events: [], stock: [], documents: [], referrals: [], production: [], rnd: [], productionStages: [], rndStages: [], shipments: [], shipmentItems: [] };
+  const emptyDetails = { loading: false, error: null, loadedOrderId: null, editLoadError: null, order: null, orderItems: [], revisions: [], credit: null, stages: [], events: [], stock: [], documents: [], referrals: [], production: [], rnd: [], productionStages: [], rndStages: [], shipments: [], shipmentItems: [] };
   const [state, setState] = useState(emptyDetails);
+  const requestRef = useRef(0);
 
   const fetchDetails = useCallback(async () => {
+    const requestId = ++requestRef.current;
     if (!orderId) {
       setState(emptyDetails);
       return;
     }
     setState((s) => ({ ...s, loading: true, error: null }));
-
+    try {
     const [orderRes, orderItemsRes, revisionsRes, stagesRes, eventsRes, stockRes, docsRes, referralsRes, productionRes, rndRes, shipmentsRes, shipmentItemsRes] = await Promise.all([
-      supabase.from('orders').select('id, order_code, customer_id, sales_path, current_stage, title_fa, title_en, description_fa, description_en, priority, expected_delivery_date, registered_at, workflow_template_id, contact_channel, customer_phone_snapshot, customer_city_snapshot, is_cancelled, edit_revision, last_edited_at, last_edit_reason, created_at, updated_at').eq('id', orderId).maybeSingle(),
+      supabase.from('orders').select('id, order_code, customer_id, sales_path, current_stage, title_fa, title_en, description_fa, description_en, invoice_print_note, priority, expected_delivery_date, registered_at, workflow_template_id, contact_channel, customer_phone_snapshot, customer_city_snapshot, is_cancelled, edit_revision, last_edited_at, last_edit_reason, created_at, updated_at').eq('id', orderId).maybeSingle(),
       supabase.from('order_items').select('id, order_id, line_no, item_name_fa, item_name_en, warehouse_item_code, quantity, unit, unit_price, discount_percent, discount_amount, notes, created_at').eq('order_id', orderId).order('line_no', { ascending: true }),
       supabase.from('order_revision_snapshots').select('id, order_id, revision_no, reason, dependency_snapshot, sync_result, created_by, created_at').eq('order_id', orderId).order('revision_no', { ascending: false }).limit(50),
       supabase.from('order_stage_instances').select('id, stage_key, stage_order, stage_name_fa, stage_name_en, responsible_role, status, started_at, completed_at, notes').eq('order_id', orderId).order('stage_order', { ascending: true }),
@@ -356,8 +349,11 @@ export function useOrderDetails(orderId, includeSalesDocuments = true) {
         .order('order_index', { ascending: true });
     }
 
+    if (requestId !== requestRef.current) return;
     setState({
       loading: false,
+      loadedOrderId: orderId,
+      editLoadError: orderRes.error || orderItemsRes.error || (includeSalesDocuments && docsRes.error) || (!orderRes.data ? new Error('سفارش یافت نشد یا دسترسی به آن وجود ندارد.') : null),
       error: firstError([orderRes, orderItemsRes, revisionsRes, creditRes, stagesRes, eventsRes, stockRes, docsRes, referralsRes, productionRes, rndRes, shipmentsRes, shipmentItemsRes, productionStagesRes, rndStagesRes]),
       order: orderRes.data || null,
       orderItems: orderItemsRes.data || [],
@@ -375,9 +371,13 @@ export function useOrderDetails(orderId, includeSalesDocuments = true) {
       shipments: shipmentsRes.error ? [] : (shipmentsRes.data || []),
       shipmentItems: shipmentItemsRes.error ? [] : (shipmentItemsRes.data || []),
     });
+    } catch (error) {
+      if (requestId !== requestRef.current) return;
+      setState({ ...emptyDetails, loading:false, loadedOrderId:orderId, error, editLoadError:error });
+    }
   }, [orderId, includeSalesDocuments]);
 
-  useEffect(() => { fetchDetails(); }, [fetchDetails]);
+  useEffect(() => { fetchDetails(); return () => { requestRef.current++; }; }, [fetchDetails]);
 
   useEffect(() => {
     if (!orderId) return undefined;

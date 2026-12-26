@@ -2,7 +2,9 @@ import { supabase } from './supabaseClient';
 
 function extractError(error, fallback) {
   const message = error?.context?.body?.error || error?.message || fallback;
-  return new Error(message);
+  const result = new Error(message);
+  result.code = error?.code;
+  return result;
 }
 
 async function rpc(name, args = {}, fallback = 'خطا در ارتباط با مرکز محاسبه') {
@@ -20,7 +22,11 @@ export async function listCalculatorQuotes(limit = 100) {
 }
 
 export async function listTransformerQuotes(limit = 200) {
-  return rpc('fn_calculator_list_transformer_quotes', { p_limit: limit }, 'دریافت سفارش‌های ترانس ناموفق بود');
+  try { return await rpc('fn_calculator_list_transformer_quotes', { p_limit: limit }, 'دریافت سفارش‌های ترانس ناموفق بود'); }
+  catch (error) {
+    if (error.code === 'PGRST202') throw new Error('تابع سفارش‌های ترانس در دیتابیس پیدا نشد؛ فایل SQL نسخه ۱۷۱ را در پروژه صحیح اجرا کنید و دوباره تلاش کنید.');
+    throw error;
+  }
 }
 
 export async function getCalculatorQuote(quoteId, includeCosts = false) {

@@ -54,6 +54,21 @@ for (const file of files) {
   }
 }
 console.log('MIGRATIONS_PGLITE_OK');
+for (const name of ['fn_create_sales_proforma_from_order', 'fn_create_sales_invoice_from_order']) {
+  const definition = (await db.query(`select pg_get_functiondef(p.oid) as body from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname=$1`,[name])).rows[0]?.body || '';
+  if (!/from public\.orders where id = p_order_id for update/i.test(definition)) throw new Error(`${name} must lock order before checking or creating the document`);
+}
+console.log('ORDER_DOCUMENT_CREATION_LOCK_CONTRACT_178_OK');
+
+{
+  const body=(await db.query(`select pg_get_functiondef('public.fn_convert_finance_proforma_to_invoice(uuid)'::regprocedure) as body`)).rows[0].body;
+  const orderLock=body.indexOf('from public.orders where id=v_order_id for update');
+  const documentLock=body.indexOf('from public.finance_documents where id=p_proforma_id for update');
+  if(orderLock<0 || documentLock<orderLock || !body.includes('related_order_id is distinct from v_order_id')) throw new Error('conversion lock order or relationship recheck missing');
+  console.log('ORDER_CONVERSION_LOCK_CONTRACT_185_OK');
+}
+
+
 {
   const admin = '10000000-0000-4000-8000-000000000001';
   await db.exec(`
@@ -64,6 +79,32 @@ console.log('MIGRATIONS_PGLITE_OK');
     insert into public.finance_bank_accounts(account_name,bank_name,opening_balance)
     values('حساب تست','بانک تست',10000000);
   `);
+  for (const code of ['TEST-CALC-1','TEST-CALC-2']) {
+    await db.query("select public.fn_calculator_publish_transformer_formula($1,'{\"mylar_tape_roll_length_m\":50}'::jsonb,'test')", [code]);
+    const v = (await db.query("select engine_version,config from calculator.formula_versions where calculator_type='transformer' and status='internal_active'")).rows[0];
+    if(v?.engine_version !== 'calculator-engine-1.4.2' || Number(v.config.mylar_tape_roll_length_m)!==50) throw Error('published formula version/roll length mismatch');
+  }
+  console.log('CALC_REPEATED_PUBLISH_VERSION_OK');
+  // Fresh sale prices, including tape, must be visible on every context read.
+  const priceItems = [];
+  for (const [suffix,unit] of [['CORE','عدد'],['BOBBIN','عدد'],['WIRE','گرم'],['TAPE','متر']]) {
+    priceItems.push((await db.query(`insert into public.warehouse_items(item_code,item_name_fa,unit,unit_price_estimate,unit_sale_price_estimate) values($1,$1,$2,100,200) returning id`,['LIVE-'+suffix,unit])).rows[0].id);
+  }
+  const cid=(await db.query(`insert into calculator.transformer_cores(model_code,family,effective_area_mm2,center_leg_mm,warehouse_item_id) values('LIVE-CORE','EE',40,5,$1) returning id`,[priceItems[0]])).rows[0].id;
+  const bid=(await db.query(`insert into calculator.transformer_bobbins(core_id,mount_orientation,pins_left,pins_right,window_width_mm,window_height_mm,mean_turn_length_mm,warehouse_item_id,mylar_tape_warehouse_item_id) values($1,'افقی',5,5,10,10,30,$2,$3) returning id`,[cid,priceItems[1],priceItems[3]])).rows[0].id;
+  const wid=(await db.query(`insert into calculator.enamel_wires(diameter_mm,warehouse_item_id) values(9.4321,$1) returning id`,[priceItems[2]])).rows[0].id;
+  await db.exec(`select set_config('request.jwt.claim.role','service_role',false)`);
+  const context=async()=> (await db.query('select public.fn_calculator_get_context($1,$2,$3::uuid[]) as c',[cid,bid,[wid]])).rows[0].c;
+  let c=await context();
+  for(const v of [c.core,c.bobbin,c.wires[0],c.tape_item]) if(Number(v.current_sale_rial)!==200 || Number(v.current_cost_rial)!==100) throw Error('Incorrect context sale/cost');
+  await db.query('update public.warehouse_items set unit_price_estimate=0, unit_sale_price_estimate=450 where id=any($1::uuid[])',[priceItems]);
+  c=await context();
+  for(const v of [c.core,c.bobbin,c.wires[0],c.tape_item]) if(Number(v.current_sale_rial)!==450) throw Error('Context did not re-read latest sale price');
+  await db.exec(`select set_config('request.jwt.claim.role','authenticated',false)`);
+  const cat=(await db.query('select public.fn_calculator_get_catalog() as c')).rows[0].c;
+  if(!cat.cores.find(x=>x.id===cid)?.calculable || !cat.bobbins.find(x=>x.id===bid)?.calculable || !cat.wires.find(x=>x.id===wid)?.calculable || !('public_board_visible' in cat)) throw Error('Catalog sale/board flags regression');
+  console.log('CALC_CONTEXT_LIVE_SALE_AND_CATALOG_OK');
+
   const bank = (await db.query(`select id from public.finance_bank_accounts where account_name='حساب تست'`)).rows[0].id;
 
   // تسویه غیرنقدی بدهی با پرداخت مستقیم چند ردیف هزینه
@@ -415,6 +456,118 @@ console.log('MIGRATIONS_PGLITE_OK');
   if (!credit?.requires_credit_review) throw new Error('credit control warning failed');
   console.log('ORDER_STAGE_SAFE_IDEMPOTENCY_CREDIT_INTEGRATION_OK');
 
+  // 175: customer transfer and a draft proforma remain atomic; posted invoices block.
+  const otherCustomer = (await db.query(`insert into public.customers(company_name,contact_phone,crm_status,created_by) values('مشتری دوم تست','09120001111','active_customer',$1) returning id`,[admin])).rows[0].id;
+  const customerEditOrder=(await db.query(`select public.fn_orders_full_create_order('customer-175-test','{}'::jsonb,$1::jsonb,$2::jsonb,true,false,false,false) x`,[JSON.stringify({customer_id:customerId,sales_path:'trading',title_fa:'تست مشتری',invoice_print_note:'شرایط تست'}),JSON.stringify([{item_name_fa:'قلم تست',quantity:1,unit:'عدد',unit_price:1000}])])).rows[0].x;
+  const newDoc=(await db.query(`select id from public.finance_documents where related_order_id=$1 and document_type='sales_proforma'`,[customerEditOrder.id])).rows[0].id;
+  const originalNote=(await db.query(`select print_note from public.finance_documents where id=$1`,[newDoc])).rows[0].print_note;
+  if(originalNote!=='شرایط تست') throw new Error('initial print note missing on proforma');
+  const ci=(await db.query(`select id,item_name_fa,quantity,unit,unit_price from public.order_items where order_id=$1`,[customerEditOrder.id])).rows;
+  const changed=(await db.query(`select public.fn_orders_full_update_stage_safe($1,$2::jsonb,$3::jsonb,'تغییر مشتری',0) x`,[customerEditOrder.id,JSON.stringify({customer_id:otherCustomer,invoice_print_note:'شرایط جدید'}),JSON.stringify(ci)])).rows[0].x;
+  if(Number(changed.revision_no)!==1) throw new Error('customer change revision failed');
+  const joint=(await db.query(`select o.customer_id,fp.linked_customer_id from public.orders o join public.finance_documents f on f.related_order_id=o.id join public.finance_parties fp on fp.id=f.party_id where o.id=$1 and f.id=$2`,[customerEditOrder.id,newDoc])).rows[0];
+  if(joint.customer_id!==otherCustomer || joint.linked_customer_id!==otherCustomer) throw new Error('proforma customer not synchronized');
+  const changedNote=(await db.query(`select print_note from public.finance_documents where id=$1`,[newDoc])).rows[0].print_note;
+  if(changedNote!=='شرایط جدید') throw new Error('print note update missing on proforma');
+  await db.exec('begin');
+  try {
+    await db.query(`insert into public.finance_documents(document_type,status,party_id,related_order_id,issue_date,created_by)
+      select document_type,'draft',party_id,related_order_id,current_date,created_by from public.finance_documents where id=$1`,[newDoc]);
+    let rejectedMultiple=false;
+    try { await db.query(`select public.fn_orders_full_update_stage_safe($1,$2::jsonb,$3::jsonb,'تغییر با چند پیش‌فاکتور',1)`,[customerEditOrder.id,JSON.stringify({customer_id:customerId}),JSON.stringify(ci)]); }
+    catch(e) { rejectedMultiple=String(e.message).includes('بیش از یک پیش‌فاکتور'); }
+    if(!rejectedMultiple) throw new Error('customer change with multiple proformas not blocked');
+  } finally { await db.exec('rollback'); }
+  console.log('ORDER_MULTIPLE_PROFORMA_CUSTOMER_GUARD_184_OK');
+  await db.query(`update public.finance_documents set status='approved' where id=$1`,[newDoc]);
+  let blocked=false; try {await db.query(`select public.fn_orders_full_update_stage_safe($1,$2::jsonb,$3::jsonb,'تغییر نامجاز',1)`,[customerEditOrder.id,JSON.stringify({customer_id:customerId}),JSON.stringify(ci)]);} catch {blocked=true;}
+  if(!blocked) throw new Error('approved proforma customer change was not blocked');
+  const still=(await db.query(`select customer_id,edit_revision from public.orders where id=$1`,[customerEditOrder.id])).rows[0];
+  if(still.customer_id!==otherCustomer || Number(still.edit_revision)!==1) throw new Error('blocked customer change did not roll back');
+  console.log('ORDER_CUSTOMER_DRAFT_PROFORMA_175_OK');
+
+  const finalizedItemsBefore=(await db.query(`select id,quantity,unit_price from public.finance_document_items where document_id=$1 order by line_no`,[newDoc])).rows;
+  let lockedProforma=false;
+  try { await db.query(`select public.fn_orders_full_update_stage_safe($1,$2::jsonb,$3::jsonb,'ویرایش بعد از قطعی شدن',1)`,[customerEditOrder.id,JSON.stringify({title_fa:'ویرایش ممنوع'}),JSON.stringify(ci)]); }
+  catch(e) { lockedProforma=String(e.message).includes('پیش‌فاکتور قطعی'); }
+  if(!lockedProforma) throw new Error('confirmed proforma did not block ordinary edit');
+  const finalizedItemsAfter=(await db.query(`select id,quantity,unit_price from public.finance_document_items where document_id=$1 order by line_no`,[newDoc])).rows;
+  if(JSON.stringify(finalizedItemsBefore)!==JSON.stringify(finalizedItemsAfter)) throw new Error('finalized proforma lines changed');
+  console.log('ORDER_FINAL_PROFORMA_GUARD_181_OK');
+
+
+  // Converting a proforma keeps its current printed conditions, not a stale order copy.
+  const convertedNote=(await db.query(`select public.fn_convert_finance_proforma_to_invoice($1) x`,[newDoc])).rows[0].x;
+  const onInvoice=(await db.query(`select print_note from public.finance_documents where id=$1`,[convertedNote])).rows[0].print_note;
+  if(onInvoice!=='شرایط جدید') throw new Error('print note lost during proforma conversion');
+  const directOrder=(await db.query(`select public.fn_orders_full_create_order('note-direct-177','{}'::jsonb,$1::jsonb,$2::jsonb,false,false,false,false) x`,[JSON.stringify({customer_id:otherCustomer,sales_path:'trading',title_fa:'سفارش یادداشت',invoice_print_note:'شرایط مستقیم'}),JSON.stringify([{item_name_fa:'قلم',quantity:1,unit:'عدد',unit_price:1000}])])).rows[0].x;
+  const directDoc177=(await db.query(`select public.fn_create_sales_invoice_from_order($1) x`,[directOrder.id])).rows[0].x;
+  const directNote=(await db.query(`select print_note from public.finance_documents where id=$1`,[directDoc177])).rows[0].print_note;
+  if(directNote!=='شرایط مستقیم') throw new Error('print note lost on direct order invoice');
+  console.log('ORDER_PRINT_NOTE_INVOICE_177_OK');
+
+  const repairId=(await db.query(`select id from public.order_workflow_templates where template_key='repair_install_short_5' and sales_path::text='repair_install'`)).rows[0]?.id;
+  const longId=(await db.query(`select id from public.order_workflow_templates where template_key='repair_install_long_9' and sales_path::text='repair_install'`)).rows[0]?.id;
+  if (!repairId || !longId) throw new Error('repair workflow templates missing');
+  const repair=(await db.query(`select public.fn_orders_full_create_order('repair-174-test','{}'::jsonb,$1::jsonb,$2::jsonb,false,false,false,true) x`,[JSON.stringify({customer_id:otherCustomer,sales_path:'repair_install',workflow_template_id:repairId,title_fa:'تست نصب'}),JSON.stringify([{item_name_fa:'خدمت',quantity:1,unit:'عدد',unit_price:1000}])])).rows[0].x;
+  const repairCount=(await db.query(`select count(*)::int n from public.order_stage_instances where order_id=$1`,[repair.id])).rows[0].n;
+  if(repairCount!==5) throw new Error('repair workflow stage count mismatch');
+  const wrongReferral=(await db.query(`select count(*)::int n from public.automation_referrals where related_order_id=$1 and target_module='warehouse'`,[repair.id])).rows[0].n;
+  if(wrongReferral) throw new Error('repair path misrouted to warehouse');
+  const repairItems=(await db.query(`select id,item_name_fa,quantity,unit,unit_price from public.order_items where order_id=$1`,[repair.id])).rows;
+  const repairEdit=(await db.query(`select public.fn_orders_full_update_stage_safe($1,$2::jsonb,$3::jsonb,'ویرایش خدمت',0) x`,[repair.id,JSON.stringify({sales_path:'repair_install',title_fa:'خدمت اصلاح‌شده'}),JSON.stringify(repairItems)])).rows[0].x;
+  if(Number(repairEdit.revision_no)!==1) throw new Error('repair workflow edit failed');
+  console.log('ORDER_REPAIR_WORKFLOWS_174_OK');
+
+  // Reaching delivery is not completion in the repair template; closure is terminal.
+  await db.query(`update public.orders set current_stage='delivered' where id=$1`,[repair.id]);
+  for (const fn of ['fn_orders_fast_overview','fn_orders_sales_overview_2000']) {
+    const row=(await db.query(`select delivery_status from public.${fn}(null,null,null,2000) where id=$1`,[repair.id])).rows[0];
+    if (!row || row.delivery_status==='closed') throw new Error(`${fn}: non-terminal delivery incorrectly closed`);
+  }
+  await db.query(`update public.orders set current_stage='closed' where id=$1`,[repair.id]);
+  for (const fn of ['fn_orders_fast_overview','fn_orders_sales_overview_2000']) {
+    const row=(await db.query(`select delivery_status from public.${fn}(null,null,null,2000) where id=$1`,[repair.id])).rows[0];
+    if (!row || row.delivery_status!=='closed') throw new Error(`${fn}: terminal stage not closed`);
+  }
+  console.log('ORDER_TERMINAL_COMPLETION_179_OK');
+
+  for (const fn of ['fn_orders_fast_overview','fn_orders_sales_overview_2000']) {
+    const noCode=(await db.query(`select stock_status from public.${fn}(null,null,null,2000) where id=$1`,[directOrder.id])).rows[0];
+    if(noCode?.stock_status!=='unknown') throw new Error(`${fn}: unmapped item shown as available`);
+  }
+  await db.query(`update public.order_items set warehouse_item_code='MAT-130',quantity=100000000 where order_id=$1`,[directOrder.id]);
+  const detailStock=(await db.query(`select stock_status from public.v_order_stock_status where order_id=$1`,[directOrder.id])).rows[0];
+  if(detailStock?.stock_status!=='short') throw new Error('stock shortage fixture missing');
+  for (const fn of ['fn_orders_fast_overview','fn_orders_sales_overview_2000']) {
+    const row=(await db.query(`select stock_status,stock_short_items from public.${fn}(null,null,null,2000) where id=$1`,[directOrder.id])).rows[0];
+    if(row?.stock_status!=='short' || Number(row.stock_short_items)!==1) throw new Error(`${fn}: actual stock shortage not shown`);
+  }
+  console.log('ORDER_STOCK_OVERVIEW_180_OK');
+  await db.exec('begin');
+  try {
+    await db.query(`insert into public.orders(order_code,customer_id,sales_path,current_stage,title_fa,created_by,registered_at)
+      select 'CAP-JSON-'||g,$1,'trading','draft','cap fixture',$2,current_date from generate_series(1,2001) g`,[customerId,admin]);
+    for (const fn of ['fn_orders_sales_overview_json_2000','fn_orders_dashboard_overview_json_2000']) {
+      const result=(await db.query(`select public.${fn}(null,null,null,2000) x`)).rows[0].x;
+      if(!Array.isArray(result) || result.length!==2000) throw new Error(`${fn} did not return 2000 in a scalar JSON response`);
+      const anon=(await db.query(`select has_function_privilege('anon',$1,'execute') x`,[`public.${fn}(date,date,text,integer)`])).rows[0].x;
+      if(anon) throw new Error(`${fn} is executable by anon`);
+    }
+  } finally { await db.exec('rollback'); }
+  console.log('ORDER_JSON_SINGLE_RESPONSE_CAP_2000_OK');
+
+
+  // Reporting migration 182 is intentionally not part of this release.
+
+
+
+
+
+
+
+
+
   // کاتالوگ امن فروش + Viewer فقط‌خواندنی در Scope کامل سفارش (Migrationهای 134/135)
   await db.query(`update public.warehouse_items set price_currency='USD',base_cost_price=1.25,base_sale_price=2.5,unit_price_estimate=900000,unit_sale_price_estimate=1250000,pricing_updated_at=now() where id=$1`, [wi]);
   const catalog = (await db.query(`select public.fn_get_order_sales_catalog() x`)).rows[0].x;
@@ -457,6 +610,21 @@ console.log('MIGRATIONS_PGLITE_OK');
     select set_config('request.jwt.claim.sub','${salesManager}',false);
     select set_config('request.jwt.claim.role','authenticated',false);
   `);
+  const salesView=(await db.query(`select count(*)::int n from public.fn_orders_sales_overview_2000(null,null,null,2000)`)).rows[0].n;
+  if(salesView<1) throw new Error('sales manager cannot load order overview');
+  const anonAllowed=(await db.query(`select has_function_privilege('anon','public.fn_orders_sales_overview_2000(date,date,text,integer)','execute') x`)).rows[0].x;
+  if(anonAllowed) throw new Error('anon may execute sales overview');
+  console.log('ORDER_OVERVIEW_SALES_SCOPE_FIXTURE_OK');
+
+  const revisionBefore=(await db.query(`select edit_revision from public.orders where id=$1`,[created1.id])).rows[0].edit_revision;
+  let rejectedFinalInvoice=false;
+  try { await db.query(`select public.fn_orders_full_update_stage_safe($1,'{}'::jsonb,'[{"item_name_fa":"test","quantity":1}]'::jsonb,'guard test',null)`,[created1.id]); }
+  catch(e) { rejectedFinalInvoice=String(e.message).includes('فاکتور تأییدشده'); }
+  if(!rejectedFinalInvoice) throw new Error('sales-manager wrapper bypassed finalized invoice guard');
+  const revisionAfter=(await db.query(`select edit_revision from public.orders where id=$1`,[created1.id])).rows[0].edit_revision;
+  if(revisionAfter!==revisionBefore) throw new Error('blocked finalized invoice order changed');
+  console.log('ORDER_CONFIRMED_INVOICE_ROLE_GUARD_183_OK');
+
   const visibleDocs = (await db.query(`select public.fn_get_accessible_order_sales_documents(1000) x`)).rows[0].x;
   if (!visibleDocs.some((item) => item.id === relatedSalesDoc) || !visibleDocs.some((item) => item.id === unrelatedSalesDoc)) throw new Error('sales manager full Orders document scope mismatch');
   const orderDocs = (await db.query(`select public.fn_get_order_sales_documents($1) x`, [created1.id])).rows[0].x;

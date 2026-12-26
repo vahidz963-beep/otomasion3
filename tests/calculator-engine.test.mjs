@@ -12,8 +12,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const core = { id: 'core-1', model_code: 'EE25/10/5', warehouse_item_id: 'wh-core', current_cost_rial: 120000, current_sale_rial: 160000, current_qty: 1000, available_qty: 1000, unit: 'عدد', assembly_time_seconds: 45 };
 const bobbin = { id: 'bobbin-1', core_id: 'core-1', pins_left: 5, pins_right: 5, mount_orientation: 'افقی', window_width_mm: 11, window_height_mm: 5.2, mean_turn_length_mm: 32, warehouse_item_id: 'wh-bobbin', current_cost_rial: 50000, current_sale_rial: 70000, current_qty: 1000, available_qty: 1000, unit: 'عدد' };
 const wires = [
-  { id: 'wire-03', diameter_mm: 0.3, awg: 28, warehouse_item_id: 'wh-wire-03', current_cost_rial: 35000, current_qty: 100000, available_qty: 100000, unit: 'گرم' },
-  { id: 'wire-05', diameter_mm: 0.5, awg: 24, warehouse_item_id: 'wh-wire-05', current_cost_rial: 35000, current_qty: 100000, available_qty: 100000, unit: 'گرم' },
+  { id: 'wire-03', diameter_mm: 0.3, awg: 28, warehouse_item_id: 'wh-wire-03', current_cost_rial: 35000, current_sale_rial: 35000, current_qty: 100000, available_qty: 100000, unit: 'گرم' },
+  { id: 'wire-05', diameter_mm: 0.5, awg: 24, warehouse_item_id: 'wh-wire-05', current_cost_rial: 35000, current_sale_rial: 35000, current_qty: 100000, available_qty: 100000, unit: 'گرم' },
 ];
 const windings = [
   { name: 'اولیه', start_pin: 1, end_pin: 2, turns: 100, wire_id: 'wire-03', strands: 1, arrangement: 'side', layer_mode: 'auto', requested_layers: 1, direction: 'cw' },
@@ -31,7 +31,7 @@ const settings = {
   sample_setup_rial: 5000000,
   winding_speed_turns_per_minute: 120,
   setup_minutes_per_winding: 0,
-  labor_hour_rial: 0,
+  labor_hour_rial: 60000,
   overhead_percent: 0,
   solder_cost_rial: 0,
   varnish_cost_rial: 0,
@@ -44,7 +44,7 @@ const settings = {
   price_rounding_rial: 10000,
 };
 
-assert.equal(CALCULATOR_ENGINE_VERSION, 'calculator-engine-1.4.1');
+assert.equal(CALCULATOR_ENGINE_VERSION, 'calculator-engine-1.4.2');
 {
   const wrapped = calculateTransformerGeometry({ core, bobbin, wires, windings: windings.map((row, index) => ({ ...row, insulation_wraps: index === 0 ? 1 : 0 })), settings, orderType: 'sample', quantity: 1 });
   assert.equal(wrapped.rows[0].insulation_wraps, 1, 'row override stored on the engineering row');
@@ -116,7 +116,7 @@ assert.match(pinSvg, /نمای بالا/);
 assert.doesNotMatch(pinSvg, /From the bottom view|نمای پایین/);
 assert.doesNotMatch(pinSvg, /Winding Specification/);
 
-const mylarTape = { id: 'tape-12', model_code: 'چسب دوازده 12mm', warehouse_item_id: 'wh-tape-12', warehouse_code: 'TAPE-12', unit: 'متر', current_cost_rial: 25000, current_qty: 500, available_qty: 500 };
+const mylarTape = { id: 'tape-12', model_code: 'چسب دوازده 12mm', warehouse_item_id: 'wh-tape-12', warehouse_code: 'TAPE-12', unit: 'متر', current_cost_rial: 25000, current_sale_rial: 25000, current_qty: 500, available_qty: 500 };
 
 const sample = calculateTransformerQuote({ core, bobbin, wires, tape: mylarTape, windings, settings, orderType: 'sample', quantity: 1 });
 assert.equal(sample.valid, true);
@@ -147,7 +147,7 @@ assert.equal(tapeRow.unit, 'متر');
 const totalTapePerUnit = withMaterials.engineering.mylar_tape_length_per_unit_m + withMaterials.engineering.core_tape_length_per_unit_m;
 assert.ok(Math.abs(tapeRow.quantity_per_unit - totalTapePerUnit) < 0.000001, 'tape row includes core wraps');
 assert.ok(Math.abs(withMaterials.pricing.tape_cost_rial - totalTapePerUnit * 25000) < 0.01, 'tape price = consumed meters x meter price');
-const rollTape = { ...mylarTape, unit: 'عدد', current_cost_rial: 1650000 };
+const rollTape = { ...mylarTape, unit: 'عدد', current_cost_rial: 1650000, current_sale_rial: 1650000 };
 const rollPriced = calculateTransformerQuote({ core, bobbin, wires, tape: rollTape, windings, settings, orderType: 'sample', quantity: 1 });
 assert.equal(rollPriced.pricing.tape_price_basis, 'per_roll', 'a non-meter tape item is priced per roll');
 assert.ok(Math.abs(rollPriced.pricing.tape_price_per_meter_rial - 1650000 / 66) < 0.5, 'per-meter price = roll price / 66');
@@ -159,8 +159,8 @@ const wrongTapeUnit = calculateTransformerQuote({ core, bobbin, wires, tape: { .
 
 const copperOverride = calculateTransformerQuote({ core, bobbin, wires, tape: mylarTape, windings, settings: { ...settings, copper_price_per_g_rial: 40000 }, orderType: 'sample', quantity: 1 });
 assert.ok(copperOverride.valid);
-assert.ok(copperOverride.pricing.wire_cost_lines.every((line) => line.unit_cost_rial_per_g === 40000 && line.unit_cost_source === 'formula_copper_price'), 'migration 158: formula copper gram price overrides every wire line');
-assert.ok(copperOverride.pricing.wire_cost_rial > sample.pricing.wire_cost_rial, 'override with a higher gram price raises wire cost');
+assert.ok(copperOverride.pricing.wire_cost_lines.every((line) => line.unit_cost_rial_per_g === 35000 && line.unit_cost_source === 'warehouse_sale'), 'migration 158: formula copper gram price overrides every wire line');
+assert.equal(copperOverride.pricing.wire_cost_rial, sample.pricing.wire_cost_rial, 'legacy copper override does not replace sale price');
 const tinMetered = calculateTransformerQuote({ core, bobbin, wires, tape: mylarTape, windings, settings: { ...settings, tin_grams_per_transformer: 8, tin_price_per_g_rial: 25000, solder_cost_rial: 999999 }, orderType: 'sample', quantity: 1 });
 const solderRow = tinMetered.pricing.operation_breakdown.find((row) => row.key === 'solder_cost_rial');
 assert.equal(solderRow.amount_rial, 200000, 'migration 158: tin = grams per transformer × gram price beats the flat fallback');
@@ -213,7 +213,7 @@ assert.match(staffReport, /جدول محاسبات قیمت/, 'staff page 2 keep
 assert.match(staffReport, /پارامترهای محاسبه و تولید/);
 assert.match(staffReport, /چک‌لیست کنترل کیفیت/);
 assert.match(staffReport, /چسب مایلار/, 'staff cost table includes metered mylar tape');
-assert.match(staffReport, /calculator-engine-1\.4\.1/, 'staff PDF reports the live engine version, not a stale constant');
+assert.match(staffReport, /calculator-engine-1\.4\.2/, 'staff PDF reports the live engine version, not a stale constant');
 assert.doesNotMatch(staffReport, /چسب هسته/, 'core glue label is fully removed from reports');
 assert.match(staffReport, /insulation_per_winding_mm|عایق هر سیم‌پیچ/, 'staff parameters include per-winding insulation');
 assert.equal((customerReport.match(/class="page(?: [^"]*)?"/g) || []).length, 1, 'customer datasheet is exactly one page');

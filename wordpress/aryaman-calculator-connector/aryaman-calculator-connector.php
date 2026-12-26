@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Aryaman Calculator Connector
  * Description: اتصال امن مرکز محاسبه آریامن به WordPress/WooCommerce؛ قیمت‌گذاری فقط از Supabase Edge Function و با امضای HMAC انجام می‌شود.
- * Version: 1.9.15
+ * Version: 1.9.16
  * Author: Aryaman
  * Requires at least: 5.8
  * Requires PHP: 7.4
@@ -12,7 +12,7 @@
 defined('ABSPATH') || exit;
 
 final class Aryaman_Calculator_Connector {
-    const VERSION = '1.9.15';
+    const VERSION = '1.9.16';
     const OPTION = 'aryaman_calculator_connector';
     const REST_NS = 'aryaman-calculator/v1';
     const QUOTE_META = '_aryaman_quote_id';
@@ -992,7 +992,7 @@ final class Aryaman_Calculator_Connector {
                    آخرین کاتالوگ موفق (تا ۷ روز) نگه داشته می‌شود و در قطعی
                    شبکه به‌جای کارت خطا همان فرم با داده‌های قبلی ساخته می‌شود. */
                 $stale = get_transient('aryaman_catalog_stale_v' . self::VERSION);
-                if (is_array($stale) && !empty($stale['catalog'])) {
+                if (is_array($stale) && isset($stale['data']) && is_array($stale['data']) && !empty($stale['data']['catalog'])) {
                     $data = (array) $stale['data'];
                     $data['catalog_stale'] = true;
                     $data['catalog_stale_at'] = (int) ($stale['at'] ?? 0);

@@ -3,7 +3,7 @@ Contributors: aryaman
 Tags: calculator, woocommerce, supabase, transformer
 Requires at least: 5.8
 Requires PHP: 7.4
-Stable tag: 1.9.15
+Stable tag: 1.9.16
 License: Proprietary
 
 اتصال امن دوطرفه WordPress/WooCommerce به مرکز محاسبه اتوماسیون آریامن.

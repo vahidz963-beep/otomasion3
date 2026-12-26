@@ -1,4 +1,3 @@
-import { CALCULATOR_ENGINE_VERSION } from '../../../supabase/functions/_shared/calculator-engine.js';
 import { ARYAMAN_FONT_FAMILY_CSS, buildAryamanFontFaceCss, getAryamanFontBaseUrl } from '../../lib/typography.js';
 
 const faNumber = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 3 });
@@ -161,12 +160,13 @@ function staffPage(data) {
         <tr><td>چسب دور هسته هر عدد</td><td>${number(engineering.core_tape_length_per_unit_m)} متر</td></tr>
       </tbody></table></div>
       <div class="ds-wrap"><table class="ds-fin"><thead><tr><th>زمان و قیمت</th><th>مقدار</th></tr></thead><tbody>
-        <tr><td>زمان سیم‌پیچی</td><td>${pricing ? `${number(pricing.winding_minutes)} دقیقه` : '—'}</td></tr>
+        ${pricing?.machine_minutes != null ? `<tr><td>زمان دستگاه</td><td>${number(pricing.machine_minutes)} دقیقه</td></tr><tr><td>تنظیم سیم‌پیچ‌ها</td><td>${number(pricing.setup_minutes)} دقیقه</td></tr>` : ''}
+        <tr><td>زمان دستگاه و تنظیم</td><td>${pricing ? `${number(pricing.winding_minutes)} دقیقه` : '—'}</td></tr>
         <tr><td>زمان مونتاژ</td><td>${pricing ? `${number(pricing.assembly_minutes)} دقیقه` : '—'}</td></tr>
         <tr><td>زمان کل کار</td><td>${pricing ? `${number(pricing.labor_minutes)} دقیقه` : '—'}</td></tr>
         <tr><td>سود نسخه</td><td>${pricing ? `${number(pricing.profit_percent)}٪` : '—'}</td></tr>
         <tr><td>نسخه فرمول</td><td>${valueOrDash(data.formulaVersion)}</td></tr>
-        <tr><td>موتور محاسبه</td><td>${CALCULATOR_ENGINE_VERSION}</td></tr>
+        <tr><td>موتور محاسبه</td><td>${valueOrDash(pricing?.engine_version)}</td></tr>
       </tbody></table></div>
     </div>
     ${sectionTitle('ج', 'چک‌لیست کنترل کیفیت', 'پس از ساخت توسط واحد تولید/کنترل کیفیت تکمیل شود')}

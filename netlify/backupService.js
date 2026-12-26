@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:
 import { gzip, gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { Client } from 'pg';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from './supabaseServerClient.js';
 
 const gzipAsync = promisify(gzip);
 const gunzipAsync = promisify(gunzip);

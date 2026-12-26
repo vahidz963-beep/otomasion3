@@ -1,3 +1,4 @@
+import { buildFlatLoanSchedule } from './loanFlatInterest.js';
 import { buildLoanSchedule } from './loanAmortization.js';
 import { supabase } from './supabaseClient';
 import { ARYAMAN_BRAND_FA, ARYAMAN_LOGO_DATA_URI, brandedExcelTableHtml } from './reporting';
@@ -1358,8 +1359,13 @@ function loanScheduleForInput(loan) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(base)) throw new Error('تاریخ اولین سررسید معتبر نیست');
   const [year, month, day] = base.split('-').map(Number);
   const interval = Number(loan.installment_interval_months || 1);
-  return buildLoanSchedule(Number(loan.principal_amount), Number(loan.interest_rate), Number(loan.installment_count), interval).map((item, i) => {
-    const first = new Date(Date.UTC(year, month - 1 + i * interval, 1));
+  const flat = loan.interest_method === 'flat_simple';
+  const duration = Number(loan.duration_months);
+  const rows = flat ? buildFlatLoanSchedule(Number(loan.principal_amount), loan.interest_rate, duration, interval)
+    : buildLoanSchedule(Number(loan.principal_amount), Number(loan.interest_rate), Number(loan.installment_count), interval);
+  return rows.map((item, i) => {
+    const offset = flat && i === rows.length - 1 ? duration - Math.min(interval, duration) : i * interval;
+    const first = new Date(Date.UTC(year, month - 1 + offset, 1));
     const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
     first.setUTCDate(Math.min(day, last));
     return { ...item, due_date: first.toISOString().slice(0, 10) };
@@ -1378,13 +1384,14 @@ export async function createFinanceLoanWithDisbursement({ loan, disbursement }) 
     interest_rate: Number(loan.interest_rate),
   };
   const account = disbursement?.account || {};
-  const res = await supabase.rpc('fn_create_loan_with_disbursement', {
+  const res = await supabase.rpc(loan.interest_method === 'flat_simple' ? 'fn_create_flat_loan_with_disbursement' : 'fn_create_loan_with_disbursement', {
     p_loan: payload, p_installments: installments, p_disburse: !!disbursement,
     p_disbursement_amount: disbursement ? Number(disbursement.amount) : null,
     p_disbursement_date: disbursement?.date || null,
     p_account_kind: account.account_kind || null, p_account_id: account.account_id || null,
     p_idempotency_key: loan.idempotency_key || globalThis.crypto?.randomUUID?.() || `loan-${Date.now()}-${Math.random().toString(16).slice(2)}`,
   });
+  if (res.error && isMissingRpc(res.error)) throw new Error('ابتدا SQL اصلاح وام ۱۸۸b را اجرا کنید؛ ثبت امن وام در دسترس نیست.');
   assertNoError(res, 'خطا در ثبت وام و برنامه اقساط');
   return res.data;
 }
@@ -1408,8 +1415,8 @@ export async function addLoanDisbursement(loanId, payload) {
 export async function updateFinanceLoan(loanId, { loan }) {
   const installments = loanScheduleForInput(loan);
   const payload = { ...loan, total_payable_amount: installments.reduce((sum, row) => sum + row.amount_due, 0) };
-  const res = await supabase.rpc('fn_finance_update_loan_schedule_safe', { p_loan_id: loanId, p_loan: payload, p_installments: installments });
-  if (res.error && isMissingRpc(res.error)) throw new Error('ابتدا SQL نسخه 170 را اجرا کنید؛ ویرایش امن وام در دسترس نیست.');
+  const res = await supabase.rpc(loan.interest_method === 'flat_simple' ? 'fn_update_flat_loan_schedule' : 'fn_finance_update_loan_schedule_safe', { p_loan_id: loanId, p_loan: payload, p_installments: installments });
+  if (res.error && isMissingRpc(res.error)) throw new Error('SQL وام لازم نصب نیست؛ برای وام جدید ۱۸۸b و برای وام قبلی نسخه ۱۷۰ را بررسی کنید.');
   assertNoError(res, 'خطا در ویرایش امن وام');
   return res.data;
 }

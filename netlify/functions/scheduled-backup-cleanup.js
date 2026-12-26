@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '../supabaseServerClient.js';
 import { cleanupExpiredBackupTransfers } from '../backupService.js';
 
 export async function handler() {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { getFriendlyErrorMessage } from '../lib/errorMessages';
 
-const completedStages = new Set(['closed', 'delivered', 'completed']);
+import { isOrderComplete, isOpenOrder } from '../lib/orderDashboardMetrics';
 
 function dayKey(dateLike) {
   if (!dateLike) return null;
@@ -28,27 +28,18 @@ function buildDays(dateFrom, dateTo) {
   return days;
 }
 
-function isOrderCompleted(row, stageMaxByOrder = new Map()) {
-  const currentStageOrder = Number(row?.stage_order || row?.current_stage_order || 0);
-  const maxStageOrder = Number(stageMaxByOrder.get(row?.id) || stageMaxByOrder.get(row?.order_id) || 0);
-  return Boolean(
-    row?.is_terminal
-    || completedStages.has(row?.current_stage)
-    || ['closed', 'completed', 'delivered'].includes(row?.delivery_status)
-    || Number(row?.progress_percent || 0) >= 100
-    || (Number(row?.total_stages || 0) > 0 && Number(row?.done_stages || 0) >= Number(row?.total_stages || 0))
-    || (maxStageOrder > 0 && currentStageOrder > 0 && currentStageOrder >= maxStageOrder)
-  );
+function isOrderCompleted(row) {
+  return !row?.is_cancelled && row?.delivery_status !== 'cancelled' && isOrderComplete(row);
 }
 
-function buildTrends({ orders = [], completedOrders = [], payments = [], dateFrom, dateTo, stageMaxByOrder = new Map() }) {
+function buildTrends({ orders = [], completedOrders = [], payments = [], dateFrom, dateTo }) {
   const days = buildDays(dateFrom, dateTo);
   const byDay = Object.fromEntries(days.map((d) => [d.day, d]));
   const completedIds = new Set();
   orders.forEach((r) => {
     const created = dayKey(r.created_at || r.registered_at);
     if (created && byDay[created]) byDay[created].orders_created += 1;
-    if (isOrderCompleted(r, stageMaxByOrder) && r.updated_at) {
+    if (isOrderCompleted(r) && r.updated_at) {
       const completed = dayKey(r.updated_at);
       if (completed && byDay[completed] && !completedIds.has(r.id)) {
         byDay[completed].orders_completed += 1;
@@ -57,7 +48,7 @@ function buildTrends({ orders = [], completedOrders = [], payments = [], dateFro
     }
   });
   completedOrders.forEach((r) => {
-    if (!isOrderCompleted(r, stageMaxByOrder) || completedIds.has(r.id)) return;
+    if (!isOrderCompleted(r) || completedIds.has(r.id)) return;
     const completed = dayKey(r.updated_at || r.completed_at || r.created_at);
     if (completed && byDay[completed]) {
       byDay[completed].orders_completed += 1;
@@ -88,24 +79,14 @@ function scheduleIdle(callback) {
   return setTimeout(callback, 350);
 }
 async function fetchDashboardOrders(filters) {
-  const rpcRes = await supabase.rpc('fn_orders_fast_overview', {
+  const rpcRes = await supabase.rpc('fn_orders_dashboard_overview_json_2000', {
     p_date_from: filters.dateFrom || null,
     p_date_to: filters.dateTo || null,
     p_sales_path: filters.salesPath || null,
-    p_limit: 250,
+    p_limit: 2000,
   });
-  if (!rpcRes.error) return { data: rpcRes.data || [], error: null };
-  if (!isMissingRelation(rpcRes.error)) return rpcRes;
-
-  let query = supabase
-    .from('v_order_lifecycle_overview')
-    .select('id, order_code, customer_name, sales_path, current_stage, current_stage_name_fa, workflow_template_id, total_stages, done_stages, progress_percent, delivery_status, days_to_delivery, financial_status, stock_status, registered_at, expected_delivery_date, created_at, updated_at')
-    .gte('registered_at', filters.dateFrom)
-    .lte('registered_at', filters.dateTo)
-    .order('registered_at', { ascending: false })
-    .limit(250);
-  if (filters.salesPath) query = query.eq('sales_path', filters.salesPath);
-  return query;
+  if (!rpcRes.error) return Array.isArray(rpcRes.data) ? { data: rpcRes.data, error: null } : { data: null, error: new Error('پاسخ فهرست سفارش داشبورد معتبر نیست.') };
+  return rpcRes;
 }
 
 export function useDashboardData(filters) {
@@ -166,43 +147,25 @@ export function useDashboardData(filters) {
 
     const orders = okArray(ordersRes);
     const completedOrdersForTrend = okArray(completedOrdersRes).filter((o) => !o.is_cancelled);
-    let stageInstancesRes = null;
-    let stageMaxByOrder = new Map();
-    const completedCandidateIds = [...new Set(completedOrdersForTrend.map((o) => o.id).filter(Boolean))];
-    if (completedCandidateIds.length > 0) {
-      stageInstancesRes = await supabase
-        .from('order_stage_instances')
-        .select('order_id, stage_order')
-        .in('order_id', completedCandidateIds)
-        .limit(Math.max(600, completedCandidateIds.length * 25));
-      if (!stageInstancesRes.error) {
-        stageMaxByOrder = (stageInstancesRes.data || []).reduce((map, stage) => {
-          const current = Number(map.get(stage.order_id) || 0);
-          const next = Number(stage.stage_order || 0);
-          if (next > current) map.set(stage.order_id, next);
-          return map;
-        }, new Map());
-      }
-    }
 
     const finance = okObject(financeRes, {});
     const payments = okArray(paymentsRes);
     const referrals = okArray(referralsRes);
     const checks = okArray(checksRes);
-    const trend = buildTrends({ orders, completedOrders: completedOrdersForTrend, payments, dateFrom: filters.dateFrom, dateTo: filters.dateTo, stageMaxByOrder });
+    const trend = buildTrends({ orders, completedOrders: completedOrdersForTrend, payments, dateFrom: filters.dateFrom, dateTo: filters.dateTo });
     const cashflowTotals = payments.reduce((acc, payment) => {
       if (payment.status !== 'confirmed') return acc;
       if (payment.direction === 'receipt') acc.receipts += Number(payment.amount || 0);
       if (payment.direction === 'payment') acc.payments += Number(payment.amount || 0);
       return acc;
     }, { receipts: 0, payments: 0 });
-    const activeOrders = orders.filter((o) => !['closed', 'cancelled', 'completed', 'delivered'].includes(o.delivery_status) && !isOrderCompleted(o, stageMaxByOrder));
-    const completedTrackingIds = new Set(completedOrdersForTrend.filter((o) => isOrderCompleted(o, stageMaxByOrder)).map((o) => o.id));
-    const completedOrders = orders.filter((o) => isOrderCompleted(o, stageMaxByOrder) || completedTrackingIds.has(o.id));
+    const activeOrders = orders.filter(isOpenOrder);
+    const completedTrackingIds = new Set(completedOrdersForTrend.filter((o) => isOrderCompleted(o)).map((o) => o.id));
+    const completedOrders = orders.filter((o) => isOrderCompleted(o) || completedTrackingIds.has(o.id));
     const cancelledOrders = orders.filter((o) => o.delivery_status === 'cancelled');
     const dueChecks = checks.filter((c) => !['cleared', 'cancelled'].includes(c.status) && c.due_date && new Date(c.due_date) <= new Date(Date.now() + 7 * 86400000));
 
-    const queryErrors = [ordersRes, completedOrdersRes, stageInstancesRes, financeRes, paymentsRes, referralsRes, checksRes]
+    const queryErrors = [ordersRes, completedOrdersRes, financeRes, paymentsRes, referralsRes, checksRes]
       .filter((r) => r?.error && !isStatementTimeout(r.error))
       .map((r) => getFriendlyErrorMessage(r.error, 'یکی از منابع اصلی داشبورد آماده نیست.'));
 

@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import { createClient } from '../netlify/supabaseServerClient.js';
+import WebSocket from 'ws';
+assert.equal(globalThis.WebSocket, undefined, 'Run this test on Node 20 without native WebSocket');
+const client = createClient('https://example.supabase.co', 'test-anon-key', {auth:{persistSession:false,autoRefreshToken:false}});
+assert.ok(client.auth && client.realtime);
+assert.equal(client.realtime.transport, WebSocket);
+process.env.SUPABASE_URL='https://example.supabase.co';
+process.env.SUPABASE_ANON_KEY='test-anon-key';
+process.env.SUPABASE_SERVICE_ROLE_KEY='test-service-key';
+const { handler } = await import('../netlify/functions/system-backups.js');
+const result=await handler({httpMethod:'POST',headers:{},body:'{"action":"status"}'});
+assert.equal(result.statusCode,401);
+assert.match(JSON.parse(result.body).error,/نشست کاربری/);
+console.log('SERVER_SUPABASE_NODE20_BACKUP_AUTH_OK');

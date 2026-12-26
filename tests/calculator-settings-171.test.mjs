@@ -8,12 +8,13 @@ Object.assign(globalThis, { window: dom.window, document: dom.window.document, n
 const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel:'error' });
 try {
   const { supabase } = await vite.ssrLoadModule('/src/lib/supabaseClient.js');
-  const calls=[];
+  const calls=[]; let missingTransformer = false;
   supabase.rpc = async (name,args) => {calls.push({name,args});
     if(name==='fn_calculator_get_admin_settings') return {data:{transformer_formula:{version_code:'TR',config:{}},board_formula:{version_code:'BD',config:{board_components_base:5}}},error:null};
     if(name==='fn_calculator_publish_board_formula') return {data:{},error:null};
+    if(name==='fn_calculator_list_transformer_quotes' && missingTransformer) return {data:null,error:{code:'PGRST202',message:'missing'}};
     if(name==='fn_calculator_list_transformer_quotes') return {data:[{id:'t1',calculator_type:'transformer',status:'calculated',public_code:'TRANS',quantity:1}],error:null};
-    if(name==='fn_calculator_list_board_quotes') return {data:{rows:[{id:'b1',public_code:'BOARD',inputs:{delivery:'full_data'}}]},error:null};
+    if(name==='fn_calculator_list_board_quotes') return {data:{rows:[{id:'b1',public_code:'BOARD',inputs:{delivery:'full_data',power_w:180,input_type:'dc',input_voltage_v:48,input_isolated:true,quantity:15,outputs:[{voltage_v:12,current_a:3,isolated:true}]},geometry:{width_mm:90,height_mm:50,area_cm2:45},hours:{total:8},design:{price_rial:3000000},unit:{sale_rial:200000}}]},error:null};
     throw Error('Unexpected '+name);
   };
   const { FormulaModal, OrdersView, BoardOrdersView, CalculatorSettings } = await vite.ssrLoadModule('/src/modules/calculator/CalculatorModule.jsx');
@@ -31,8 +32,13 @@ try {
   assert.ok(document.body.textContent.includes('TRANS')); assert.ok(!document.body.textContent.includes('BOARD'));
   await act(async()=>{root.render(React.createElement(BoardOrdersView,{refreshToken:0}));await new Promise(r=>setTimeout(r,5));});
   assert.ok(document.body.textContent.includes('BOARD')); assert.ok(!document.body.textContent.includes('TRANS'));
+  for (const expected of ['180 وات', 'DC 48V', '12V/3A', '90×50', '8 ساعت', '15 عدد', 'ورودی ایزوله', 'کامل دیتا']) assert.ok(document.body.textContent.includes(expected), `missing ${expected}: ${document.body.textContent}`);
   const sel=document.querySelector('select'); await act(async()=>{sel.value='full_data';sel.dispatchEvent(new dom.window.Event('change',{bubbles:true}));});
   assert.ok(document.body.textContent.includes('BOARD'));
+  missingTransformer=true;
+  await act(async()=>{root.render(React.createElement(OrdersView,{refreshToken:2,hasRole:()=>true}));await new Promise(r=>setTimeout(r,5));});
+  assert.ok(document.body.textContent.includes('فایل SQL نسخه ۱۷۱'));
+  assert.ok(!document.body.textContent.includes('سندی با این وضعیت وجود ندارد'));
   const cat={public_transformer_visible:false,public_board_visible:false};
   await act(async()=>root.render(React.createElement(CalculatorSettings,{catalog:cat,reload:async()=>{}})));
   assert.ok(document.body.textContent.includes('فرمول محرمانه و نمایش در سایت'));

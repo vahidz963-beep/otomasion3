@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '../supabaseServerClient.js';
 import {
   BACKUP_BUCKET,
   backupRuntimeStatus,

@@ -8,7 +8,7 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || '';
 const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') || '';
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const WORDPRESS_SHARED_SECRET = (Deno.env.get('WORDPRESS_SHARED_SECRET') || '').trim();
-const BUILD_TAG = 'calc-api-141E-publicsplit';
+const BUILD_TAG = 'calc-api-142-sale-time';
 const MAX_BODY_BYTES = 64 * 1024;
 const INTERNAL_ROLES = new Set(['admin', 'sales', 'sales_manager', 'production', 'warehouse']);
 const CORS = {
@@ -281,7 +281,7 @@ async function calculateAndMaybeSave(raw: Record<string, unknown>, actorId: stri
     core: {
       id: context.core.id, model_code: context.core.model_code, family: context.core.family, material: context.core.material,
       effective_area_mm2: context.core.effective_area_mm2, center_leg_mm: context.core.center_leg_mm, weight_g: context.core.weight_g,
-      assembly_time_seconds: context.core.assembly_time_seconds, assembly_method: context.core.assembly_method,
+      assembly_time_seconds: 30, assembly_method: context.core.assembly_method,
       warehouse_code: context.core.warehouse_code, warehouse_name: context.core.warehouse_name,
     },
     bobbin_id: payload.bobbin_id,

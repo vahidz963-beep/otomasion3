@@ -1,6 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { buildFlatLoanSchedule } from '../src/lib/loanFlatInterest.js';
 
 const db = new PGlite();
 await db.exec(`
@@ -52,6 +53,7 @@ for (const file of files) {
     process.exit(1);
   }
 }
+await db.exec(fs.readFileSync('SQL_188B_LOAN_FLAT.sql','utf8').replace(/notify\s+pgrst\s*,\s*'reload schema'\s*;/gi,''));
 console.log('MIGRATIONS_PGLITE_OK');
 
 const admin = '10000000-0000-4000-8000-000000000001';
@@ -197,4 +199,36 @@ const planCheck=(await db.query(`select sum(principal_amount)::numeric p,sum(int
 if(Number(planCheck.p)!==800 || Number(planCheck.i)!==200 || Number(planCheck.t)!==1000 || planCheck.n!==4) throw new Error('atomic loan plan creation failed');
 console.log('LOAN_REBALANCE_170_OK');
 console.log('LOAN_DISBURSEMENT_INTEGRATION_OK');
+// Flat-interest loan and short final period: 5+5+2 months, 20% for 12 months.
+const flatLoan={title_fa:'simple flat',lender_name:'test bank',principal_amount:120000000,total_payable_amount:144000000,installment_count:3,installment_interval_months:5,duration_months:12,interest_rate:20,first_due_date:'2027-05-31'};
+const flatPlan=buildFlatLoanSchedule(120000000,20,12,5).map((x,i)=>({...x,due_date:['2027-05-31','2027-10-31','2027-12-31'][i]}));
+const f=(await db.query(`select public.fn_create_flat_loan_with_disbursement($1::jsonb,$2::jsonb,false,null,null,null,null,'flat-188b') x`,[JSON.stringify(flatLoan),JSON.stringify(flatPlan)])).rows[0].x;
+const frow=(await db.query(`select interest_method,duration_months from public.v_finance_loan_overview where id=$1`,[f.loan_id])).rows[0];
+if(frow.interest_method!=='flat_simple'||frow.duration_months!==12)throw new Error('flat metadata missing');
+const details=(await db.query(`select amount_due,interest_amount,due_date from public.finance_loan_installments where loan_id=$1 order by installment_no`,[f.loan_id])).rows;
+if(details.map(x=>Number(x.amount_due)).join(',')!=='60000000,60000000,24000000')throw new Error('partial installment allocation wrong');
+const twice=(await db.query(`select public.fn_create_flat_loan_with_disbursement($1::jsonb,$2::jsonb,false,null,null,null,null,'flat-188b') x`,[JSON.stringify(flatLoan),JSON.stringify(flatPlan)])).rows[0].x;
+if(twice.created!==false||twice.loan_id!==f.loan_id)throw new Error('flat idempotency failed');
+const forged=structuredClone(flatPlan);forged[0].interest_amount+=1;let invalid=false;try{await db.query(`select public.fn_create_flat_loan_with_disbursement($1::jsonb,$2::jsonb,false,null,null,null,null,'flat-bad')`,[JSON.stringify(flatLoan),JSON.stringify(forged)]);}catch{invalid=true;}if(!invalid)throw new Error('invalid flat schedule accepted');
+await db.query(`select public.fn_update_flat_loan_schedule($1,$2::jsonb,$3::jsonb)`,[f.loan_id,JSON.stringify(flatLoan),JSON.stringify(flatPlan)]);
+const afterDates=(await db.query(`select to_char(due_date,'YYYY-MM-DD') d from public.finance_loan_installments where loan_id=$1 order by installment_no`,[f.loan_id])).rows.map(x=>x.d);
+if(afterDates.join(',')!=='2027-05-31,2027-10-31,2027-12-31')throw new Error('partial period dates changed on edit');
+const flatIds=(await db.query(`select id from public.finance_loan_installments where loan_id=$1 order by installment_no`,[f.loan_id])).rows;
+await db.query(`select public.fn_finance_update_loan_installment_rebalance($1,74000000,'2027-05-31','manual')`,[flatIds[0].id]);
+let rb=(await db.query(`select amount_due,principal_amount,interest_amount from public.finance_loan_installments where loan_id=$1 order by installment_no`,[f.loan_id])).rows;
+if(rb.map(x=>Number(x.amount_due)).join(',')!=='74000000,50000000,20000000')throw new Error('weighted partial-period rebalance incorrect');
+if(rb.reduce((a,x)=>a+Number(x.principal_amount),0)!==120000000 || rb.reduce((a,x)=>a+Number(x.interest_amount),0)!==24000000)throw new Error('flat rebalance did not conserve components');
+await db.query(`update public.finance_loan_installments set paid_amount=1 where loan_id=$1 and installment_no=2`,[f.loan_id]);
+let laterBlocked=false;try{await db.query(`select public.fn_finance_update_loan_installment_rebalance($1,70000000,'2027-05-31',null)`,[flatIds[0].id]);}catch{laterBlocked=true;}if(!laterBlocked)throw new Error('paid later flat installment failed to block change');
+rb=(await db.query(`select amount_due from public.finance_loan_installments where loan_id=$1 order by installment_no`,[f.loan_id])).rows;if(Number(rb[0].amount_due)!==74000000)throw new Error('blocked rebalance mutated schedule');
+let locked=false;try{await db.query(`select public.fn_update_flat_loan_schedule($1,$2::jsonb,$3::jsonb)`,[f.loan_id,JSON.stringify(flatLoan),JSON.stringify(flatPlan)]);}catch{locked=true;}if(!locked)throw new Error('paid flat loan rebuilt');
+const oldMethod=(await db.query(`select interest_method from public.finance_loans where id=$1`,[oldLoan])).rows[0].interest_method;
+if(oldMethod!=='legacy')throw new Error('legacy loan unexpectedly converted');
+let bypass=false;try{await db.query(`select public.fn_finance_update_loan($1,$2::jsonb,true)`,[f.loan_id,JSON.stringify(flatLoan)]);}catch{bypass=true;}if(!bypass)throw new Error('unsafe old loan edit accepted flat loan');
+let oldEdit=false;try{await db.query(`select public.fn_finance_update_loan_installment($1,70000000,'2027-05-31',null)`,[flatIds[0].id]);}catch{oldEdit=true;}if(!oldEdit)throw new Error('old installment RPC bypassed paid guard');
+await db.exec(fs.readFileSync('SQL_188B_LOAN_FLAT.sql','utf8').replace(/notify\s+pgrst\s*,\s*'reload schema'\s*;/gi,''));
+const persisted=(await db.query(`select interest_method,duration_months from public.finance_loans where id=$1`,[f.loan_id])).rows[0];if(persisted.interest_method!=='flat_simple'||persisted.duration_months!==12)throw new Error('repeat migration changed existing data');
+const acl=(await db.query(`select has_function_privilege('anon','public.fn_create_flat_loan_with_disbursement(jsonb,jsonb,boolean,numeric,date,text,uuid,text)','EXECUTE') a, has_function_privilege('authenticated','public.fn_finance_rebalance_flat_installment(uuid,numeric,date,text)','EXECUTE') b`)).rows[0]; if(acl.a||acl.b)throw new Error('flat function privilege leak');
+console.log('LOAN_FLAT_SQL_PARTIAL_IDEMPOTENCY_AND_PAID_GUARD_OK');
+
 process.exit(0);
