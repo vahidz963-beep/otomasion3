@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom'; import {createServer} from 'vite';
+const dom=new JSDOM('<div id="root"></div>',{url:'http://localhost'});
+Object.assign(globalThis,{window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,WebSocket:dom.window.WebSocket,IS_REACT_ACT_ENVIRONMENT:true});
+const React=await import('react'),{act}=React,{createRoot}=await import('react-dom/client');
+const vite=await createServer({server:{middlewareMode:true},appType:'custom',logLevel:'error',optimizeDeps:{noDiscovery:true,include:[]}});let root;
+const flush=()=>new Promise(r=>setTimeout(r,0));
+try{
+ const {supabase}=await vite.ssrLoadModule('/src/lib/supabaseClient.js');
+ let archived=[], changeCalls=[];
+ supabase.rpc=async(name,args)=>{
+   if(name==='fn_calculator_list_transformer_quotes') return {data:[{id:'a',public_code:'TR-1',project_title:'طرح اصلی',customer_name:'مشتری',status:'calculated',order_type:'sample',quantity:1,created_at:'2025-01-01',public_result_snapshot:{}}],error:null};
+   if(name==='fn_calculator_archive_list') return {data:{rows:archived,count:archived.length},error:null};
+   if(name==='fn_calculator_archive_change') {changeCalls.push(args);if(args.p_action==='archive') archived=[{id:'a',public_code:'TR-1',project_title:'طرح اصلی',archive_name:args.p_name,archived_at:'2025-01-01'}];if(args.p_action==='rename') archived[0].archive_name=args.p_name;if(args.p_action==='remove') archived=[];return {data:null,error:null};}
+   throw new Error(name);
+ };
+ const {OrdersView}=await vite.ssrLoadModule('/src/modules/calculator/CalculatorModule.jsx');root=createRoot(document.getElementById('root'));
+ await act(async()=>{root.render(React.createElement(OrdersView,{refreshToken:0,hasRole:()=>false}));await flush()});
+ let buttons=()=>[...document.querySelectorAll('button')];
+ assert.match(document.body.textContent,/TR-1/);assert.match(document.body.textContent,/بایگانی ترانس/);
+ await act(async()=>buttons().find(x=>x.textContent==='بایگانی').click());
+ assert.match(document.body.textContent,/سفارش اصلی و نام آن تغییری نمی‌کند/);
+ await act(async()=>{document.querySelector('.calc-archive-form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await flush()});
+ assert.equal(changeCalls[0].p_action,'archive');
+ assert.equal(document.querySelectorAll('table')[0].querySelectorAll('tbody tr').length,1);
+ assert.match(document.querySelectorAll('table')[1].textContent,/طرح اصلی/);
+ await act(async()=>buttons().find(x=>x.textContent==='ویرایش نام').click());
+ assert.match(document.body.textContent,/ویرایش نام بایگانی/);
+ await act(async()=>buttons().find(x=>x.textContent==='انصراف').click());
+ window.confirm=()=>true;
+ await act(async()=>{buttons().find(x=>x.textContent==='حذف از بایگانی').click();await flush()});
+ assert.equal(changeCalls.at(-1).p_action,'remove');assert.match(document.querySelectorAll('table')[0].textContent,/TR-1/);assert.match(document.querySelectorAll('table')[1].textContent,/هنوز موردی/);
+ let pending={}; supabase.from=()=>({select:()=>({eq:(_field,id)=>({maybeSingle:()=>new Promise((resolve)=>pending[id]=resolve)})})});
+ const {PaymentPartyBalance}=await vite.ssrLoadModule('/src/modules/accounting/AccountingForms.jsx');
+ await act(async()=>{root.render(React.createElement(PaymentPartyBalance,{key:'a',partyId:'a'}));await flush()});
+ assert.match(document.body.textContent,/در حال دریافت/);
+ await act(async()=>{root.render(React.createElement(PaymentPartyBalance,{key:'b',partyId:'b'}));await flush()});
+ await act(async()=>{pending.a({data:{balance:999},error:null});pending.b({data:{balance:-42},error:null});await flush()});
+ assert.match(document.body.textContent,/بستانکار/);assert.doesNotMatch(document.body.textContent,/۹۹۹/);
+ await act(async()=>{root.render(React.createElement(PaymentPartyBalance,{key:'c',partyId:'c'}));await flush()});
+ await act(async()=>{pending.c({data:null,error:{message:'denied'}});await flush()}); assert.match(document.body.textContent,/ناموفق/);
+ console.log('ARCHIVE_UI_PRESERVES_ORDER_AND_BALANCE_STALE_RESPONSE_FAIL_CLOSED_OK');
+}finally{if(root)await act(async()=>root.unmount());await vite.close();dom.window.close();}process.exit(0);

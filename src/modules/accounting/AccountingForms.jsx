@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import JalaliDateInput from '../../components/JalaliDateInput';
 import ProductPicker from '../../components/ProductPicker';
 import SearchableSelect from '../../components/SearchableSelect';
 import MoneyInput from '../../components/MoneyInput';
+import { supabase } from '../../lib/supabaseClient';
 
 const DOC_TYPES = [
   ['sales_proforma', 'پیش‌فاکتور فروش'],
@@ -134,7 +135,7 @@ export function FinanceDocumentForm({ parties, orders = [], stock = [], initialD
       <Field label="نوع رسمی/غیررسمی"><select value={document.is_official ? 'true' : 'false'} onChange={(e) => setDocument({ ...document, is_official: e.target.value === 'true' })}><option value="true">رسمی</option><option value="false">غیررسمی</option></select></Field>
       <Field label="نوع تخفیف"><select value={discountMode} onChange={(e) => setDiscountMode(e.target.value)}><option value="percent">درصدی</option><option value="amount">مبلغی</option></select></Field><Field label={discountMode === "percent" ? "درصد تخفیف" : "مبلغ تخفیف ریال"}><input type="number" min="0" max={discountMode === "percent" ? 100 : undefined} value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} /></Field>
       <Field label="شرح داخلی / عمومی" full><textarea value={document.description} onChange={(e) => setDocument({ ...document, description: e.target.value })} /></Field>
-      <Field label="📝 جزئیات زیر فاکتور در چاپ" full><textarea value={document.print_note} onChange={(e) => setDocument({ ...document, print_note: e.target.value })} placeholder="متنی که باید پایین فاکتور/پیش‌فاکتور چاپ شود؛ مثل شرایط پرداخت، زمان تحویل، توضیحات فنی یا توضیحات رسمی..." /></Field>
+      <Field label="📝 جزئیات فاکتور در چاپ" full><textarea value={document.print_note} onChange={(e) => setDocument({ ...document, print_note: e.target.value })} placeholder="متنی که باید پایین فاکتور/پیش‌فاکتور چاپ شود؛ مثل شرایط پرداخت، زمان تحویل، توضیحات فنی یا توضیحات رسمی..." /></Field>
     </div>
 
     {isConfirmedEdit && <div className="finance-note warning">این فاکتور قبلاً تأیید/ثبت شده است. اصلاح به‌صورت اتمیک ثبت می‌شود؛ رزرو/سند انبار قدیمی با سابقه قابل‌ردیابی همگام می‌شود و سند خروج محموله فیزیکی بدون لغو یا بازنویسی باقی می‌ماند.</div>}
@@ -158,6 +159,22 @@ export function FinanceDocumentForm({ parties, orders = [], stock = [], initialD
     <div className="form-summary"><span>جمع قبل مالیات: {Math.round(totals.subtotal).toLocaleString('fa-IR')} ریال</span><span>مالیات: {Math.round(totals.tax).toLocaleString('fa-IR')} ریال</span><b>جمع کل: {Math.round(totals.total).toLocaleString('fa-IR')} ریال</b></div>
     <HiddenSubmit busy={busy} onCancel={onCancel} />
   </form>;
+}
+
+export function PaymentPartyBalance({ partyId }) {
+  const [state, setState] = useState({ loading: true, error: false, balance: null });
+  useEffect(() => {
+    let live = true;
+    setState({ loading: true, error: false, balance: null });
+    supabase.from('v_party_balances').select('balance').eq('party_id', partyId).maybeSingle()
+      .then(({data, error}) => { if (live) setState({ loading: false, error: Boolean(error || !data || data.balance == null || !Number.isFinite(Number(data.balance))), balance: data?.balance }); })
+      .catch(() => { if (live) setState({loading: false, error: true, balance: null}); });
+    return () => { live = false; };
+  }, [partyId]);
+  if (state.loading) return <small className="payment-party-balance" role="status">در حال دریافت مانده صورت‌حساب…</small>;
+  if (state.error) return <small className="payment-party-balance error" role="alert">دریافت مانده صورت‌حساب ناموفق بود؛ دوباره فرم را باز کنید.</small>;
+  const balance = Number(state.balance);
+  return <small className="payment-party-balance" role="status">مانده صورت‌حساب: <b>{new Intl.NumberFormat('fa-IR').format(Math.abs(balance))} ریال · {balance > 0 ? 'بدهکار به شرکت' : balance < 0 ? 'بستانکار از شرکت' : 'تسویه'}</b></small>;
 }
 
 export function FinancePaymentForm({
@@ -440,6 +457,7 @@ export function FinancePaymentForm({
             placeholder={isDirectExpense ? 'جست‌وجو و انتخاب شخص مبدأ' : 'جست‌وجو و انتخاب شخص'}
             emptyText="شخصی یافت نشد"
           />
+          {payment.party_id && <PaymentPartyBalance key={payment.party_id} partyId={payment.party_id} />}
         </Field>
         <Field label="تاریخ"><JalaliDateInput value={payment.payment_date} onChange={(value) => setPayment({ ...payment, payment_date: value })} /></Field>
         {isDirectExpense && <Field label="مبلغ دریافتی"><MoneyInput value={payment.amount} onChange={(value) => setPayment({ ...payment, amount: value })} /></Field>}

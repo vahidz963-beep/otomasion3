@@ -125,3 +125,10 @@ export async function setCalculatorPublicFlag(enabled, calibrated) {
 export async function setCalculatorPublicBoardFlag(enabled, calibrated) {
   return rpc('fn_calculator_set_public_board_flag', { p_enabled: enabled, p_calibrated: calibrated }, 'تغییر وضعیت نمایش برد در سایت ناموفق بود');
 }
+
+export async function listCalculatorArchives(type, offset = 0) {
+  return rpc('fn_calculator_archive_list', { p_type: type, p_limit: 50, p_offset: offset }, 'دریافت بایگانی ناموفق بود');
+}
+export async function changeCalculatorArchive(id, action, name = null) {
+  return rpc('fn_calculator_archive_change', { p_quote_id: id, p_action: action, p_name: name }, 'تغییر بایگانی ناموفق بود');
+}

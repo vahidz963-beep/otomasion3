@@ -500,3 +500,5 @@
 .calc-result-actions svg { width: 16px; }
 @media (max-width: 900px) { .calc-summary-grid { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 560px) { .calc-summary-grid { grid-template-columns: 1fr; } .calc-result-actions { flex-direction: column; } }
+
+.calc-archive{margin-top:20px;border:1px solid #e8dfc9}.calc-archive-hint{font-size:.85rem;color:#64748b;margin:0 0 16px}.calc-archive-count{border-radius:999px;background:#fbf4df;color:#866520;padding:5px 12px;font-size:.8rem;font-weight:700}.calc-archive-pages,.calc-archive-form-actions{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-top:16px}.calc-archive-pages button,.calc-archive-form-actions button{border:1px solid #ddd2b7;border-radius:9px;background:#fff;padding:8px 13px;cursor:pointer}.calc-archive-form-actions button.primary{background:linear-gradient(135deg,#d5ae4a,#9b7125);color:white;border:0}.calc-archive-form{padding:20px}.calc-archive-form p{color:#64748b;font-size:.85rem}.calc-archive-pages button:disabled{opacity:.5;cursor:default}

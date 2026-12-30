@@ -29,6 +29,7 @@ import SearchableSelect from '../../components/SearchableSelect';
 import MoneyInput from '../../components/MoneyInput';
 import { printFinanceDocument } from '../accounting/FinanceDocumentDetails';
 import { formatInvoiceRialNumber } from '../../lib/currencyOutput';
+import { orderInvoicePreview } from '../../lib/orderInvoicePreview';
 import { formatJalaliDate, formatJalaliDateTime, formatNumber, formatToman } from '../../lib/formatters';
 import {
   cancelOrder,
@@ -52,7 +53,7 @@ import {
   createWorkflowTemplateWithSteps,
 } from '../../lib/orderApi';
 import './OrdersModule.css';
-import { isOpenOrder, orderMetrics } from '../../lib/orderDashboardMetrics';
+import { isOpenOrder, orderMetrics, orderDisplayProgress } from '../../lib/orderDashboardMetrics';
 import { getFriendlyErrorMessage, getTechnicalErrorMessage } from '../../lib/errorMessages';
 
 const PATH_LABELS = { trading: 'بازرگانی', rnd: 'R&D', production: 'تولید مستقیم', repair_install: 'تعمیرات و نصب' };
@@ -194,13 +195,13 @@ export default function OrdersModule({ lang = 'fa' }) {
 
   function exportOrders(kind = 'csv') {
     const headers = ['کد', 'تاریخ ثبت', 'مشتری', 'تلفن', 'شهر', 'روش ارتباط', 'مسیر', 'مرحله', 'پیشرفت', 'روز مانده', 'وضعیت مالی', 'وضعیت انبار', 'مبلغ فاکتور', 'پرداخت', 'مانده'];
-    const rows = filteredOrders.map((o) => [o.order_code, formatDate(o.registered_at), o.customer_name, o.contact_phone, o.customer_city, CHANNEL_LABELS[o.preferred_contact_channel] || o.preferred_contact_channel, PATH_LABELS[o.sales_path], o.current_stage_name_fa, `${o.progress_percent || 0}%`, daysText(o.days_to_delivery, o.delivery_status), FINANCE_LABELS[o.financial_status] || o.financial_status, STOCK_LABELS[o.stock_status] || o.stock_status, formatMoney(o.invoiced_amount), formatMoney(o.paid_amount), formatMoney(o.balance_amount)]);
+    const rows = filteredOrders.map((o) => [o.order_code, formatDate(o.registered_at), o.customer_name, o.contact_phone, o.customer_city, CHANNEL_LABELS[o.preferred_contact_channel] || o.preferred_contact_channel, PATH_LABELS[o.sales_path], o.current_stage_name_fa, `${orderDisplayProgress(o)}%`, daysText(o.days_to_delivery, o.delivery_status), FINANCE_LABELS[o.financial_status] || o.financial_status, STOCK_LABELS[o.stock_status] || o.stock_status, formatMoney(o.invoiced_amount), formatMoney(o.paid_amount), formatMoney(o.balance_amount)]);
     if (kind === 'excel') downloadExcelHtml('orders.xls', headers, rows, 'گزارش سفارش‌ها');
     else downloadCsv('orders.csv', [headers, ...rows]);
   }
 
   function printOrders() {
-    const rows = filteredOrders.map((o) => `<tr><td>${safe(o.order_code)}</td><td>${formatDate(o.registered_at)}</td><td>${safe(o.customer_name)}</td><td>${safe(o.contact_phone || '—')}</td><td>${PATH_LABELS[o.sales_path] || '—'}</td><td>${safe(o.current_stage_name_fa)}</td><td>${formatNumber(o.progress_percent)}٪</td><td>${daysText(o.days_to_delivery, o.delivery_status)}</td><td>${FINANCE_LABELS[o.financial_status] || o.financial_status}</td></tr>`).join('');
+    const rows = filteredOrders.map((o) => `<tr><td>${safe(o.order_code)}</td><td>${formatDate(o.registered_at)}</td><td>${safe(o.customer_name)}</td><td>${safe(o.contact_phone || '—')}</td><td>${PATH_LABELS[o.sales_path] || '—'}</td><td>${safe(o.current_stage_name_fa)}</td><td>${formatNumber(orderDisplayProgress(o))}٪</td><td>${daysText(o.days_to_delivery, o.delivery_status)}</td><td>${FINANCE_LABELS[o.financial_status] || o.financial_status}</td></tr>`).join('');
     openPrintable('لیست سفارش‌ها', `<h1>لیست سفارش‌ها</h1><table><thead><tr><th>کد</th><th>تاریخ</th><th>مشتری</th><th>تلفن</th><th>مسیر</th><th>مرحله</th><th>پیشرفت</th><th>موعد</th><th>مالی</th></tr></thead><tbody>${rows}</tbody></table>`);
   }
 
@@ -261,7 +262,7 @@ export default function OrdersModule({ lang = 'fa' }) {
   );
 }
 
-function Overview({ kpis, followups, orders, onOpenOrder, onNewFollowup, setTab }) {
+export function Overview({ kpis, followups, orders, onOpenOrder, onNewFollowup, setTab }) {
   const near = [...orders].filter(isOpenOrder).sort((a, b) => Number(a.days_to_delivery ?? 999) - Number(b.days_to_delivery ?? 999)).slice(0, 6);
   return <>
     <section className="orders-kpis">
@@ -274,7 +275,6 @@ function Overview({ kpis, followups, orders, onOpenOrder, onNewFollowup, setTab 
       <Kpi icon="🔬" label="R&D" value={kpis.rnd} />
       <Kpi icon="💰" label="تسویه" value={kpis.paid} success />
     </section>
-    <p className="orders-info-note">تعداد باز در تمام مدت محاسبه می‌شود؛ سایر شاخص‌ها و فهرست بر اساس حداکثر ۲۰۰۰ سفارش اخیر هستند. تکمیل عملیات، مرحله ثبت‌شده سفارش را خودکار تغییر نمی‌دهد.</p>
     <div className="orders-grid two">
       <section className="orders-card"><CardTitle icon={CalendarClock} title="پیگیری‌های مهم CRM" action={<button onClick={() => setTab('crm')}>رفتن به CRM</button>} />{followups.length === 0 ? <Empty text="پیگیری بازی برای امروز ثبت نشده است." /> : <div className="orders-timeline">{followups.slice(0, 8).map((f) => <article key={f.id}><strong>{f.company_name}</strong><small>{f.title} · {formatDateTime(f.due_at)} · {f.assigned_to_name || '—'}</small><div className="timeline-actions"><button onClick={() => onNewFollowup({ customerId: f.customer_id, orderId: f.related_order_id || '', title: `پیگیری مجدد: ${f.title}` })}>پیگیری مجدد</button></div></article>)}</div>}</section>
       <section className="orders-card"><CardTitle icon={PackageCheck} title="نزدیک‌ترین تحویل‌ها" action={<button onClick={() => setTab('flow')}>مراحل</button>} />{near.map((o) => <button key={o.id} className="near-order" onClick={() => onOpenOrder(o.id)}><span className="near-order-main"><b>{o.customer_name}</b><small>{o.order_code} · {o.current_stage_name_fa}</small><em>{formatDate(o.expected_delivery_date)} · {daysText(o.days_to_delivery, o.delivery_status)}</em></span><Status status={o.delivery_status} /></button>)}</section>
@@ -631,7 +631,7 @@ function orderSortValue(row, key) {
   if (key === 'financial_status') return FINANCE_LABELS[row.financial_status] || row.financial_status || '';
   if (key === 'stock_status') return STOCK_LABELS[row.stock_status] || row.stock_status || '';
   if (key === 'days_to_delivery') return row.days_to_delivery ?? 999999;
-  if (key === 'progress_percent') return Number(row.progress_percent || 0);
+  if (key === 'progress_percent') return orderDisplayProgress(row);
   return row?.[key] ?? '';
 }
 function compareOrderValues(a, b, sort) {
@@ -646,11 +646,11 @@ function compareOrderValues(a, b, sort) {
   return String(av || '').localeCompare(String(bv || ''), 'fa') * dir;
 }
 
-function ListSection({ orders, query, setQuery, pathFilter, setPathFilter, deliveryFilter, setDeliveryFilter, onSelect, onEdit, onCancel, onExcel, onPrint }) {
+export function ListSection({ orders, query, setQuery, pathFilter, setPathFilter, deliveryFilter, setDeliveryFilter, onSelect, onEdit, onCancel, onExcel, onPrint }) {
   const [sort, setSort] = useState({ key: 'registered_at', dir: 'desc' });
   const sortedOrders = useMemo(() => [...orders].sort((a, b) => compareOrderValues(a, b, sort)), [orders, sort]);
   const th = (key, label) => <th><button type="button" className="sort-th" onClick={() => setSort(nextSort(sort, key))}>{label}<span>{sort.key === key ? (sort.dir === 'asc' ? '▲' : '▼') : '↕'}</span></button></th>;
-  return <section className="orders-card"><div className="section-head"><CardTitle icon={Search} title="لیست سفارش‌ها" /><div><button onClick={onExcel}>Excel</button><button onClick={onPrint}>PDF</button></div></div><div className="filters"><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="جست‌وجو..." /><select value={pathFilter} onChange={(e) => setPathFilter(e.target.value)}><option value="all">همه مسیرها</option><option value="trading">بازرگانی</option><option value="rnd">R&D</option><option value="production">تولید</option><option value="repair_install">تعمیرات و نصب</option></select><select value={deliveryFilter} onChange={(e) => setDeliveryFilter(e.target.value)}><option value="all">همه وضعیت تحویل</option><option value="late">عقب‌افتاده</option><option value="due_soon">تحویل نزدیک</option><option value="on_track">طبق برنامه</option><option value="closed">بسته‌شده</option></select></div><div className="orders-table-wrap orders-list-scroll"><table className="has-row-numbers"><thead><tr><th className="row-number-column">ردیف</th>{th('order_code','کد')}{th('registered_at','تاریخ')}{th('customer_name','مشتری')}{th('customer_code','کد مشتری')}{th('contact_phone','تلفن')}{th('customer_city','شهر')}{th('preferred_contact_channel','روش ارتباط')}{th('sales_path','مسیر')}{th('current_stage_name_fa','مرحله')}{th('progress_percent','پیشرفت')}{th('days_to_delivery','روز مانده')}{th('financial_status','مالی')}{th('stock_status','انبار')}<th>عملیات</th></tr></thead><tbody>{sortedOrders.map((o, index) => <tr key={o.id}><td className="row-number-column">{index + 1}</td><td dir="ltr">{o.order_code}</td><td>{formatDate(o.registered_at)}</td><td>{o.customer_name}</td><td dir="ltr">{o.customer_code || '—'}</td><td dir="ltr">{o.contact_phone || '—'}</td><td>{o.customer_city || '—'}</td><td>{CHANNEL_LABELS[o.preferred_contact_channel] || o.preferred_contact_channel || '—'}</td><td>{PATH_LABELS[o.sales_path]}</td><td>{o.delivery_status === 'closed' || o.current_stage === 'closed' ? <span className="order-closed-indicator">بسته‌شده</span> : o.operations_completed ? <span title="مرحله سفارش تغییر نکرده؛ عملیات مرتبط تکمیل شده است">{o.current_stage_name_fa} · <b>عملیات تکمیل‌شده</b></span> : o.current_stage_name_fa}</td><td><span className={Number(o.progress_percent) >= 100 ? 'order-progress-complete' : 'order-progress-normal'}>{formatNumber(o.progress_percent || 0)}٪{Number(o.progress_percent) >= 100 ? ' ✓' : ''}</span></td><td>{daysText(o.days_to_delivery, o.delivery_status)}</td><td>{FINANCE_LABELS[o.financial_status] || o.financial_status}</td><td>{STOCK_LABELS[o.stock_status] || o.stock_status}</td><td><div className="row-actions"><button onClick={() => onSelect(o.id)}>جزئیات</button><button onClick={() => onEdit?.(o)}><Edit3 size={14}/> ویرایش</button><button className="danger" disabled={o.delivery_status === 'cancelled'} onClick={() => onCancel(o)}>لغو کامل</button></div></td></tr>)}</tbody></table></div></section>;
+  return <section className="orders-card"><div className="section-head"><CardTitle icon={Search} title="لیست سفارش‌ها" /><div><button onClick={onExcel}>Excel</button><button onClick={onPrint}>PDF</button></div></div><div className="filters"><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="جست‌وجو..." /><select value={pathFilter} onChange={(e) => setPathFilter(e.target.value)}><option value="all">همه مسیرها</option><option value="trading">بازرگانی</option><option value="rnd">R&D</option><option value="production">تولید</option><option value="repair_install">تعمیرات و نصب</option></select><select value={deliveryFilter} onChange={(e) => setDeliveryFilter(e.target.value)}><option value="all">همه وضعیت تحویل</option><option value="late">عقب‌افتاده</option><option value="due_soon">تحویل نزدیک</option><option value="on_track">طبق برنامه</option><option value="closed">بسته‌شده</option></select></div><div className="orders-table-wrap orders-list-scroll"><table className="has-row-numbers"><thead><tr><th className="row-number-column">ردیف</th>{th('order_code','کد')}{th('registered_at','تاریخ')}{th('customer_name','مشتری')}{th('customer_code','کد مشتری')}{th('contact_phone','تلفن')}{th('customer_city','شهر')}{th('preferred_contact_channel','روش ارتباط')}{th('sales_path','مسیر')}{th('current_stage_name_fa','مرحله')}{th('progress_percent','پیشرفت')}{th('days_to_delivery','روز مانده')}{th('financial_status','مالی')}{th('stock_status','انبار')}<th>عملیات</th></tr></thead><tbody>{sortedOrders.map((o, index) => <tr key={o.id}><td className="row-number-column">{index + 1}</td><td dir="ltr">{o.order_code}</td><td>{formatDate(o.registered_at)}</td><td>{o.customer_name}</td><td dir="ltr">{o.customer_code || '—'}</td><td dir="ltr">{o.contact_phone || '—'}</td><td>{o.customer_city || '—'}</td><td>{CHANNEL_LABELS[o.preferred_contact_channel] || o.preferred_contact_channel || '—'}</td><td>{PATH_LABELS[o.sales_path]}</td><td>{o.delivery_status === 'closed' || o.current_stage === 'closed' ? <span className="order-closed-indicator">بسته‌شده</span> : o.operations_completed ? <span title="مرحله سفارش تغییر نکرده؛ عملیات مرتبط تکمیل شده است">{o.current_stage_name_fa} · <b>عملیات تکمیل‌شده</b></span> : o.current_stage_name_fa}</td><td><span className={orderDisplayProgress(o) >= 100 ? 'order-progress-complete' : 'order-progress-normal'}>{formatNumber(orderDisplayProgress(o))}٪{orderDisplayProgress(o) >= 100 ? ' ✓' : ''}</span></td><td>{daysText(o.days_to_delivery, o.delivery_status)}</td><td>{FINANCE_LABELS[o.financial_status] || o.financial_status}</td><td>{STOCK_LABELS[o.stock_status] || o.stock_status}</td><td><div className="row-actions"><button onClick={() => onSelect(o.id)}>جزئیات</button><button onClick={() => onEdit?.(o)}><Edit3 size={14}/> ویرایش</button><button className="danger" disabled={o.delivery_status === 'cancelled'} onClick={() => onCancel(o)}>لغو کامل</button></div></td></tr>)}</tbody></table></div></section>;
 }
 
 
@@ -821,7 +821,7 @@ function TemplateSection({ templates, steps, busy, onUpdateTemplate, onUpdateSte
   </section>;
 }
 
-function OrderModal({ templates, templateSteps = [], customers, stock, busy, initialCustomerId, initialOrder = null, initialItems = [], onClose, onSubmit }) {
+export function OrderModal({ templates, templateSteps = [], customers, stock, busy, initialCustomerId, initialOrder = null, initialItems = [], onClose, onSubmit }) {
   const isEdit = !!initialOrder;
   const initialCustomer = customers.find((c) => c.id === (initialOrder?.customer_id || initialCustomerId)) || (isEdit ? null : customers[0]);
   const [customerMode, setCustomerMode] = useState(isEdit || initialCustomer ? 'existing' : 'new');
@@ -956,11 +956,21 @@ function OrderModal({ templates, templateSteps = [], customers, stock, busy, ini
       {!isEdit && <div className="order-live-price-note"><RefreshCcw size={16}/><span>قیمت اقلام متصل به انبار از کاتالوگ فروش امن خوانده می‌شود و با تغییر نرخ ارز یا قیمت کالا، تا پیش از ثبت سفارش به‌صورت زنده به‌روزرسانی خواهد شد.</span></div>}
       {isEdit && <div className="order-snapshot-price-note"><LockKeyhole size={16}/><span>قیمت سفارش ثبت‌شده Snapshot است و هنگام ویرایش Stage-safe با نرخ روز جایگزین نمی‌شود.</span></div>}
       <ItemEditor items={items} setItems={setItems} stock={stock} />
-      <label className="order-print-note"><span>جزئیات زیر فاکتور / پیش‌فاکتور در چاپ</span><textarea value={form.invoice_print_note} onChange={(e) => { setPrintNoteDirty(true); setForm({ ...form, invoice_print_note: e.target.value }); }} placeholder="شرایط پرداخت، زمان تحویل یا توضیحات چاپی"/><small>در اسناد پیش‌نویس اعمال می‌شود؛ سند قطعی از مسیر مالی اصلاح می‌شود.</small></label>
+      {!isEdit && <OrderInvoiceTotal items={items} createProforma={options.createProforma} />}
+      <label className="order-print-note"><span>جزئیات فاکتور / پیش‌فاکتور</span><textarea value={form.invoice_print_note} onChange={(e) => { setPrintNoteDirty(true); setForm({ ...form, invoice_print_note: e.target.value }); }} placeholder="شرایط پرداخت، زمان تحویل یا سایر توضیحات قابل چاپ را اینجا بنویسید"/><small>این متن در توضیحات سند چاپ می‌شود. در اسناد پیش‌نویس اعمال می‌شود؛ سند قطعی از مسیر مالی اصلاح می‌شود.</small></label>
       {isEdit && <label className="order-edit-reason"><span>دلیل ویرایش (الزامی)</span><textarea value={editReason} onChange={(e)=>setEditReason(e.target.value)} placeholder="مثلاً اصلاح تعداد طبق درخواست مشتری، تغییر موعد تحویل یا افزودن قلم..." required/></label>}
       <div className="modal-actions"><button type="button" onClick={onClose}>انصراف</button><button type="submit" disabled={busy || items.length===0 || (isEdit && !editReason.trim())}>{busy ? 'در حال ثبت...' : isEdit ? 'ثبت نسخه جدید و همگام‌سازی' : 'ثبت سفارش'}</button></div>
     </form>
   </Modal>;
+}
+
+export function OrderInvoiceTotal({items, createProforma}) {
+  const preview = orderInvoicePreview(items);
+  return <section className="order-invoice-total" aria-label="خلاصه مبلغ اقلام سفارش" aria-live="polite">
+    <div className="order-invoice-total-heading"><FileText size={18}/><div><b>خلاصه مبلغ اقلام</b><small>{createProforma ? 'پیش‌نمایش مبلغ پیش‌فاکتور' : 'پیش‌نمایش مبلغ سفارش · ساخت پیش‌فاکتور انتخاب نشده است'}</small></div></div>
+    {preview ? <div className="order-invoice-total-values"><div><span>جمع اقلام</span><b>{formatInvoiceRialNumber(preview.subtotal, true)}</b></div><div><span>تخفیف اقلام</span><b>{formatInvoiceRialNumber(preview.discount, true)}</b></div><div className="grand"><span>جمع پس از تخفیف</span><strong>{formatInvoiceRialNumber(preview.total, true)}</strong></div></div> : <p className="order-total-invalid">برای محاسبه، تعداد و قیمت معتبر و تخفیف غیرمنفی وارد کنید.</p>}
+    <small className="order-total-hint">مبلغ بر اساس ردیف‌های فعلی و بدون مالیات است؛ مبلغ نهایی را پس از ثبت در سند مالی بررسی کنید.</small>
+  </section>;
 }
 
 function ItemEditor({ items, setItems, stock }) {

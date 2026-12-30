@@ -152,7 +152,7 @@ export function printFinanceDocument(bundle, variant = 'company') {
           <br><b>مانده حساب نهایی:</b> ${formatInvoiceRialNumber(d.balance_amount, true)} ${Number(d.balance_amount || 0) > 0 ? 'بدهکار می‌باشد.' : 'تسویه می‌باشد.'}
         </div>
       </section>
-      <div class="notes-box"><b>توضیحات:</b> ${esc(d.description || '—')}${d.print_note ? `<br><b>جزئیات زیر فاکتور:</b> ${esc(d.print_note)}` : ''}</div>
+      <div class="notes-box"><b>توضیحات:</b> ${esc(d.description || '—')}${d.print_note ? `<br><b>جزئیات فاکتور:</b> ${esc(d.print_note)}` : ''}</div>
       <section class="signatures"><span>امضاء فروشنده</span><span>امضاء خریدار</span><span>امضاء تحویل‌گیرنده</span></section>
     `,
   });
@@ -216,7 +216,7 @@ export default function FinanceDocumentDetails({
         <Info label="جمع کل" value={money(d.total_amount)} />
       </div>
 
-      {d.print_note && <div className="detail-block print-note-preview"><h3><FileText size={16} /> جزئیات زیر فاکتور در چاپ</h3><p className="muted">{d.print_note}</p></div>}
+      {d.print_note && <div className="detail-block print-note-preview"><h3><FileText size={16} /> جزئیات فاکتور در چاپ</h3><p className="muted">{d.print_note}</p></div>}
 
       <DetailBlock icon={FileText} title="اقلام سند">
         {bundle.items.length === 0 ? <p className="muted">ردیفی ثبت نشده است.</p> : (

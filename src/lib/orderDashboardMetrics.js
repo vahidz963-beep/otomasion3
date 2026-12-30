@@ -5,6 +5,12 @@ export function isOrderComplete(order) {
   return Boolean(order.operations_completed || order.is_terminal || order.current_stage === 'closed'
     || ['closed', 'completed'].includes(order.delivery_status));
 }
+// Visual/export progress only: the workflow stage itself is never rewritten.
+export function orderDisplayProgress(order) {
+  if (isOrderComplete(order)) return 100;
+  const value = Number(order?.progress_percent ?? 0);
+  return Number.isFinite(value) ? value : 0;
+}
 export function isOpenOrder(order) {
   return Boolean(order) && !['closed', 'cancelled', 'completed'].includes(order.delivery_status)
     && !order.is_cancelled && !isOrderComplete(order);

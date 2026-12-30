@@ -38,6 +38,8 @@ import {
   listCalculatorQuotes,
   listTransformerQuotes,
   listBoardQuotes,
+  listCalculatorArchives,
+  changeCalculatorArchive,
   promoteCalculatorQuote,
   publishTransformerFormula,
   publishBoardFormula,
@@ -724,6 +726,47 @@ function SavedQuoteReportModal({ quote, onClose, canConvert = false, onConverted
   </Modal>;
 }
 
+function ArchivePanel({ type, target, setTarget, onOpen }) {
+  const [data, setData] = useState({rows: [], count: 0});
+  const [offset, setOffset] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [name, setName] = useState('');
+  useEffect(() => { if (target) setName(target.archive_name || target.project_title || target.public_code || target.ams_code || ''); }, [target]);
+  useEffect(() => {
+    let live = true;
+    setLoading(true); setError('');
+    listCalculatorArchives(type, offset).then((result) => {
+      if (!live) return;
+      const rows = result?.rows || [];
+      if (offset > 0 && rows.length === 0 && Number(result?.count || 0) <= offset) { setOffset(Math.max(0, offset - 50)); return; }
+      setData({rows, count: Number(result?.count || 0)});
+    }).catch((e) => { if (live) setError(e.message || 'دریافت بایگانی ناموفق بود'); }).finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [type, offset, revision]);
+  async function change(row, action, value) {
+    setBusy(true); setError('');
+    try { await changeCalculatorArchive(row.id, action, value); setTarget(null); setRevision((n) => n + 1); }
+    catch (e) { setError(e.message || 'عملیات بایگانی ناموفق بود'); }
+    finally { setBusy(false); }
+  }
+  return <>
+    <section className="calc-card calc-orders calc-archive">
+      <div className="calc-card-title"><div><Layers3/><h2>بایگانی {type === 'board' ? 'برد' : 'ترانس'}</h2></div><span className="calc-archive-count">{formatNumber(data.count)} مورد</span></div>
+      <p className="calc-archive-hint">سفارش اصلی در فهرست سفارش‌ها باقی می‌ماند. نام بایگانی مستقل از نام اصلی است.</p>
+      <ErrorNotice message={error}/>
+      {loading ? <LoadingBlock text="در حال دریافت بایگانی…"/> : <div className="calc-table-scroll"><table className="calc-orders-table"><thead><tr><th>نام بایگانی</th><th>کد سفارش</th><th>مشتری / پروژه</th><th>تاریخ بایگانی</th><th>عملیات</th></tr></thead><tbody>
+        {data.rows.map(row => <tr key={row.id}><td><b>{row.archive_name}</b></td><td>{row.am_code || row.ams_code || row.public_code || '—'}</td><td>{row.customer_name || '—'}<small>{row.project_title || '—'}</small></td><td>{formatJalaliDateTime(row.archived_at)}</td><td><div className="calc-row-actions"><button type="button" onClick={() => onOpen(row)} disabled={busy}>جزئیات</button><button type="button" onClick={() => setTarget({...row, mode:'rename'})} disabled={busy}>ویرایش نام</button><button type="button" className="danger" disabled={busy} onClick={() => { if (window.confirm(`«${row.archive_name}» از بایگانی برداشته شود؟ سفارش اصلی و اسناد آن باقی می‌مانند.`)) change(row, 'remove', null); }}>حذف از بایگانی</button></div></td></tr>)}
+        {!data.rows.length && <tr><td colSpan="5" className="calc-empty">هنوز موردی در بایگانی نیست.</td></tr>}
+      </tbody></table></div>}
+      {data.count > 50 && <div className="calc-archive-pages"><button type="button" disabled={loading || offset===0} onClick={() => setOffset(Math.max(0,offset-50))}>صفحه قبل</button><span>{formatNumber(offset+1)} تا {formatNumber(Math.min(offset+50,data.count))} از {formatNumber(data.count)}</span><button type="button" disabled={loading || offset+50>=data.count} onClick={() => setOffset(offset+50)}>صفحه بعد</button></div>}
+    </section>
+    {target && <Modal title={target.mode === 'rename' ? 'ویرایش نام بایگانی' : 'افزودن به بایگانی'} onClose={() => {if(!busy) setTarget(null);}}><form className="calc-archive-form" onSubmit={(e) => {e.preventDefault(); if(name.trim() && name.trim().length<=160) change(target,target.mode === 'rename' ? 'rename' : 'archive',name.trim());}}><p>سفارش اصلی و نام آن تغییری نمی‌کند.</p><Field label="نام در بایگانی"><input autoFocus value={name} maxLength={160} required onChange={e => setName(e.target.value)} placeholder="نام دلخواه" /></Field><ErrorNotice message={error}/><div className="calc-archive-form-actions"><button type="button" disabled={busy} onClick={() => setTarget(null)}>انصراف</button><button className="primary" type="submit" disabled={busy || !name.trim()}>{busy ? 'در حال ثبت…' : 'ذخیره'}</button></div></form></Modal>}
+  </>;
+}
+
 function OrdersView({ refreshToken, hasRole }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -731,6 +774,7 @@ function OrdersView({ refreshToken, hasRole }) {
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all');
   const [reportQuote, setReportQuote] = useState(null);
+  const [archiveTarget, setArchiveTarget] = useState(null);
   const canReserve = hasRole(['admin', 'sales', 'sales_manager', 'warehouse']);
   const canConsume = hasRole(['admin', 'production', 'warehouse']);
   const canPromote = hasRole(['admin', 'sales', 'sales_manager']);
@@ -758,11 +802,12 @@ function OrdersView({ refreshToken, hasRole }) {
     <div className="calc-card-title"><div><ClipboardList/><h2>سفارش‌های ترانس</h2></div><div className="calc-toolbar"><select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">همه وضعیت‌ها</option><option value="calculated">محاسبه‌شده</option><option value="reserved">رزروشده</option><option value="active">فعال در تولید</option><option value="produced">تکمیل‌شده</option><option value="cancelled">لغوشده</option></select><button type="button" className="calc-secondary" onClick={load}><RefreshCw/>به‌روزرسانی</button></div></div>
     <ErrorNotice message={error}/>
     <small className="calc-form-hint">حداکثر ۲۰۰ سفارش اخیر ترانس نمایش داده می‌شود.</small>
-    <div className="calc-table-scroll"><table className="calc-orders-table"><thead><tr><th>کد</th><th>مشتری / پروژه</th><th>منبع</th><th>نوع / تعداد</th><th>قیمت Snapshot</th><th>وضعیت</th><th>اتصال</th><th>عملیات</th></tr></thead><tbody>{visible.map((row) => <tr key={row.id}><td><b>{row.am_code || row.ams_code || row.public_code}</b><small>{row.am_code ? `پایان ${row.ams_code || row.public_code}` : row.public_code}</small><small>{formatJalaliDateTime(row.created_at)}</small></td><td><b>{row.customer_name || '—'}</b><small>{row.project_title || '—'}</small></td><td>{row.source === 'wordpress' ? 'WordPress' : 'داخلی'}{row.site_order_id && <small>{row.site_order_id}</small>}</td><td>{row.order_type === 'sample' ? 'نمونه' : row.order_type === 'production' ? 'تولید' : 'طراحی'}<small>{formatNumber(row.quantity)} عدد</small></td><td>{formatToman(row.public_result_snapshot?.total_sale_rial)}</td><td><span className={`calc-status ${row.status}`}>{STATUS_LABELS[row.status] || row.status}</span></td><td><small>{row.order_id ? 'سفارش مرکزی متصل' : 'بدون سفارش مرکزی'}</small><small>{row.production_order_id ? 'تولید متصل' : ''}</small></td><td><div className="calc-row-actions"><button disabled={busyId === row.id} onClick={() => showReports(row.id)}>گزارش‌ها</button>{canPromote && !row.order_id && !['cancelled', 'produced'].includes(row.status) && <button disabled={busyId === row.id} onClick={() => act(row.id, 'promote')}>انتقال به سفارش</button>}{canReserve && ['calculated', 'approved', 'paid', 'submitted'].includes(row.status) && <button className="primary" disabled={busyId === row.id} onClick={() => act(row.id, 'reserve')}>رزرو مواد</button>}{canConsume && ['reserved', 'in_production'].includes(row.status) && <button className="success" disabled={busyId === row.id} onClick={() => act(row.id, 'consume')}>پایان تولید و کسر قطعی</button>}{canReserve && !['cancelled', 'produced'].includes(row.status) && <button className="danger" disabled={busyId === row.id} onClick={() => act(row.id, 'release')}>لغو / آزادسازی</button>}</div></td></tr>)}{!visible.length && !error && <tr><td colSpan="8" className="calc-empty">سندی با این وضعیت وجود ندارد.</td></tr>}</tbody></table></div>
-  </section>{reportQuote && <SavedQuoteReportModal quote={reportQuote} canConvert={hasRole('admin')} onConverted={async () => { setReportQuote(await getCalculatorQuote(reportQuote.id, true)); }} onClose={() => setReportQuote(null)}/>}</>;
+    <div className="calc-table-scroll"><table className="calc-orders-table"><thead><tr><th>کد</th><th>مشتری / پروژه</th><th>منبع</th><th>نوع / تعداد</th><th>قیمت Snapshot</th><th>وضعیت</th><th>اتصال</th><th>عملیات</th></tr></thead><tbody>{visible.map((row) => <tr key={row.id}><td><b>{row.am_code || row.ams_code || row.public_code}</b><small>{row.am_code ? `پایان ${row.ams_code || row.public_code}` : row.public_code}</small><small>{formatJalaliDateTime(row.created_at)}</small></td><td><b>{row.customer_name || '—'}</b><small>{row.project_title || '—'}</small></td><td>{row.source === 'wordpress' ? 'WordPress' : 'داخلی'}{row.site_order_id && <small>{row.site_order_id}</small>}</td><td>{row.order_type === 'sample' ? 'نمونه' : row.order_type === 'production' ? 'تولید' : 'طراحی'}<small>{formatNumber(row.quantity)} عدد</small></td><td>{formatToman(row.public_result_snapshot?.total_sale_rial)}</td><td><span className={`calc-status ${row.status}`}>{STATUS_LABELS[row.status] || row.status}</span></td><td><small>{row.order_id ? 'سفارش مرکزی متصل' : 'بدون سفارش مرکزی'}</small><small>{row.production_order_id ? 'تولید متصل' : ''}</small></td><td><div className="calc-row-actions"><button disabled={busyId === row.id} onClick={() => showReports(row.id)}>گزارش‌ها</button><button type="button" onClick={() => setArchiveTarget({...row, mode: 'archive'})}>بایگانی</button>{canPromote && !row.order_id && !['cancelled', 'produced'].includes(row.status) && <button disabled={busyId === row.id} onClick={() => act(row.id, 'promote')}>انتقال به سفارش</button>}{canReserve && ['calculated', 'approved', 'paid', 'submitted'].includes(row.status) && <button className="primary" disabled={busyId === row.id} onClick={() => act(row.id, 'reserve')}>رزرو مواد</button>}{canConsume && ['reserved', 'in_production'].includes(row.status) && <button className="success" disabled={busyId === row.id} onClick={() => act(row.id, 'consume')}>پایان تولید و کسر قطعی</button>}{canReserve && !['cancelled', 'produced'].includes(row.status) && <button className="danger" disabled={busyId === row.id} onClick={() => act(row.id, 'release')}>لغو / آزادسازی</button>}</div></td></tr>)}{!visible.length && !error && <tr><td colSpan="8" className="calc-empty">سندی با این وضعیت وجود ندارد.</td></tr>}</tbody></table></div>
+  </section><ArchivePanel type="transformer" target={archiveTarget} setTarget={setArchiveTarget} onOpen={(row) => showReports(row.id)}/>{reportQuote && <SavedQuoteReportModal quote={reportQuote} canConvert={hasRole('admin')} onConverted={async () => { setReportQuote(await getCalculatorQuote(reportQuote.id, true)); }} onClose={() => setReportQuote(null)}/>}</>;
 }
 
 function BoardOrdersView({ refreshToken }) {
+  const [archiveTarget, setArchiveTarget] = useState(null);
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -872,12 +917,13 @@ function BoardOrdersView({ refreshToken }) {
           <td><span className={`calc-status ${row.status}`}>{STATUS_LABELS[row.status] || row.status}</span></td>
           <td><div className="calc-row-actions">
             <button type="button" disabled={detailBusy === row.id} onClick={() => openDetail(row)}><FileText/>جزئیات</button>
-            <button type="button" onClick={() => printRow(row)}><Printer/>PDF</button>
+            <button type="button" onClick={() => printRow(row)}><Printer/>PDF</button><button type="button" onClick={() => setArchiveTarget({...row, mode: 'archive'})}>بایگانی</button>
           </div></td>
         </tr>;
       })}{!visible.length && <tr><td colSpan="10" className="calc-empty">سفارش برد ثبت نشده است.</td></tr>}</tbody>
     </table></div>
   </section>
+  <ArchivePanel type="board" target={archiveTarget} setTarget={setArchiveTarget} onOpen={openDetail}/>
   {detail && <BoardQuoteDetailModal quote={detail} onPrint={() => printRow({ ...detail, input_snapshot: detail.input_snapshot || detail.inputs, public_code: detail.public_code })} onClose={() => setDetail(null)}/>}</>;
 }
 
@@ -1276,4 +1322,4 @@ export default function CalculatorModule() {
 }
 
 // Exported for component-level regression tests.
-export { FormulaModal, OrdersView, BoardOrdersView, CalculatorSettings };
+export { FormulaModal, OrdersView, BoardOrdersView, CalculatorSettings, ArchivePanel };

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';import {JSDOM} from 'jsdom';import {crea
 const dom=new JSDOM('<div id="root"></div>',{url:'http://localhost'});Object.assign(globalThis,{window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,WebSocket:dom.window.WebSocket,IS_REACT_ACT_ENVIRONMENT:true});
 window.requestIdleCallback=()=>0;window.cancelIdleCallback=()=>{};
 const React=await import('react');const {act}=React;const {createRoot}=await import('react-dom/client');
-const vite=await createServer({server:{middlewareMode:true},appType:'custom',logLevel:'error'});let root;
+const vite=await createServer({server:{middlewareMode:true},appType:'custom',logLevel:'error',optimizeDeps:{noDiscovery:true,include:[]}});let root;
 try{
  const {supabase}=await vite.ssrLoadModule('/src/lib/supabaseClient.js');let calls=[];let fail=false;
  supabase.rpc=async(name,params)=>{calls.push([name,params]);if(name==='fn_orders_open_status_188d')return fail?{data:null,error:{message:'missing status'}}:{data:{active_count:12,order_count:20,operations_completed_ids:['finished']},error:null};
