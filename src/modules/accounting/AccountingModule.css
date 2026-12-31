@@ -639,3 +639,5 @@
 .fixed-asset-header-actions .mini-btn{white-space:nowrap}
 
 .payment-party-balance{display:block;margin-top:7px;padding:8px 10px;border-radius:9px;background:#f4f8f7;color:#31534e;font-size:.8rem;line-height:1.7}.payment-party-balance.error{background:#fff1f1;color:#a12d2d}
+
+.payment-party-balance.debtor{background:#edf9f0;color:#176b36}.payment-party-balance.creditor{background:#fff1f1;color:#b32929}.payment-party-balance.settled{background:#f2f4f6;color:#52606d}

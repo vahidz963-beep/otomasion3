@@ -36,7 +36,13 @@ try{
  assert.match(document.body.textContent,/در حال دریافت/);
  await act(async()=>{root.render(React.createElement(PaymentPartyBalance,{key:'b',partyId:'b'}));await flush()});
  await act(async()=>{pending.a({data:{balance:999},error:null});pending.b({data:{balance:-42},error:null});await flush()});
- assert.match(document.body.textContent,/بستانکار/);assert.doesNotMatch(document.body.textContent,/۹۹۹/);
+ assert.match(document.body.textContent,/بستانکار/);assert.match(document.querySelector('.payment-party-balance').className,/creditor/);assert.doesNotMatch(document.body.textContent,/مانده صورت‌حساب|از شرکت|۹۹۹/);
+ await act(async()=>{root.render(React.createElement(PaymentPartyBalance,{key:'d',partyId:'d'}));await flush()});
+ await act(async()=>{pending.d({data:{balance:123},error:null});await flush()});
+ assert.match(document.body.textContent,/۱۲۳ ریال · بدهکار/);assert.match(document.querySelector('.payment-party-balance').className,/debtor/);assert.doesNotMatch(document.body.textContent,/مانده صورت‌حساب|به شرکت/);
+ await act(async()=>{root.render(React.createElement(PaymentPartyBalance,{key:'z',partyId:'z'}));await flush()});
+ await act(async()=>{pending.z({data:{balance:0},error:null});await flush()});
+ assert.match(document.body.textContent,/تسویه/);assert.match(document.querySelector('.payment-party-balance').className,/settled/);
  await act(async()=>{root.render(React.createElement(PaymentPartyBalance,{key:'c',partyId:'c'}));await flush()});
  await act(async()=>{pending.c({data:null,error:{message:'denied'}});await flush()}); assert.match(document.body.textContent,/ناموفق/);
  console.log('ARCHIVE_UI_PRESERVES_ORDER_AND_BALANCE_STALE_RESPONSE_FAIL_CLOSED_OK');

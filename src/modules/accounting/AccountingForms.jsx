@@ -174,7 +174,8 @@ export function PaymentPartyBalance({ partyId }) {
   if (state.loading) return <small className="payment-party-balance" role="status">در حال دریافت مانده صورت‌حساب…</small>;
   if (state.error) return <small className="payment-party-balance error" role="alert">دریافت مانده صورت‌حساب ناموفق بود؛ دوباره فرم را باز کنید.</small>;
   const balance = Number(state.balance);
-  return <small className="payment-party-balance" role="status">مانده صورت‌حساب: <b>{new Intl.NumberFormat('fa-IR').format(Math.abs(balance))} ریال · {balance > 0 ? 'بدهکار به شرکت' : balance < 0 ? 'بستانکار از شرکت' : 'تسویه'}</b></small>;
+  const balanceClass = balance > 0 ? 'debtor' : balance < 0 ? 'creditor' : 'settled';
+  return <small className={`payment-party-balance ${balanceClass}`} role="status"><b>{new Intl.NumberFormat('fa-IR').format(Math.abs(balance))} ریال · {balance > 0 ? 'بدهکار' : balance < 0 ? 'بستانکار' : 'تسویه'}</b></small>;
 }
 
 export function FinancePaymentForm({
